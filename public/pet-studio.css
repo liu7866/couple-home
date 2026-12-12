@@ -1,0 +1,70 @@
+/* Eyes and tail move in local coordinates, separate from the whole body's animation. */
+svg[data-growth]{overflow:visible}
+svg[data-growth] :is(.pet-eyes,.effect-play,.pet-mouth){transform-box:fill-box;transform-origin:center}
+svg[data-growth] .pet-tail{transform-box:fill-box;transform-origin:0 80%}
+:is([data-state=hungry],[data-state=lonely]) svg[data-growth] .pet-mouth{display:none}
+[data-state=hungry] svg[data-growth] .effect-hungry,
+[data-state=lonely] svg[data-growth] .effect-lonely{display:block}
+
+.pet-studio .form-help{margin:8px 0 14px}
+.pet-studio .form-field{margin:4px 0;min-width:0;gap:4px}
+.studio-stages{display:flex;gap:5px;margin-bottom:10px}
+.studio-step{
+  flex:1 1 0;min-width:0;display:grid;justify-items:center;gap:1px;line-height:1.35;
+  padding:5px 3px;color:var(--muted);background:#f6f2ea;border:1px solid transparent;
+  border-radius:12px;font-size:14px;
+}
+.studio-step b{font-size:12px;color:#466b5e;font-variant-numeric:tabular-nums}
+.studio-step span{min-width:0;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.studio-step[aria-pressed=true]{background:#fcecea;border-color:#c86c76;color:#93394c;font-weight:600}
+.studio-step[aria-pressed=true] b{color:inherit}
+#pet-stage-list[data-studio] .pet-stage-editor[hidden]{display:none}
+.pet-studio .pet-stage-editor{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;
+  min-width:0;margin:0;padding:0;border:0;
+}
+.pet-studio .pet-stage-editor legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.studio-scene{
+  grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(115px,1fr);align-items:center;
+  border-radius:18px;padding:10px 6% 10px 2%;margin-bottom:6px;color:#51392f;
+  background:radial-gradient(ellipse 83% 25% at 30% 103%,#d7dfc6 80%,transparent 81%),
+    radial-gradient(ellipse 82% 31% at 98% 102%,#e1e8d4 82%,transparent 83%),
+    radial-gradient(circle at 12% 20%,#fffcdf 0 4%,transparent 4.4%),
+    linear-gradient(145deg,#f7e4d4,#fff6df 58%,#f6eadb);
+}
+.studio-scene .pet-stage-preview{width:100%;max-width:190px;height:144px;height:clamp(118px,19dvh,170px);margin:auto}
+.studio-scene .pet-stage-preview svg{display:block;width:100%;height:100%}
+.studio-scene-info{min-width:0;display:grid;gap:2px;align-content:center;line-height:1.45}
+.studio-scene-info strong{font-size:16px;color:#395a4e;font-variant-numeric:tabular-nums}
+.studio-scene-info span,.studio-scene-info label{font-size:13px;color:#68564e}
+.studio-scene-info label{margin-top:6px}
+.studio-scene-info select{min-height:44px;padding:7px 6px;margin-top:3px;color:#51392f;background-color:#fffcf5}
+.pet-studio input[type=color]{padding:5px 7px;height:46px;cursor:pointer}
+.pet-studio input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.pet-studio input[type=color]::-webkit-color-swatch{border:1px solid #5d453525;border-radius:7px}
+.pet-studio input[type=color]::-moz-color-swatch{border:1px solid #5d453525;border-radius:7px}
+.pet-studio .pet-stage-editor button{margin-top:0}
+.studio-colors{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-column:1/-1;justify-items:center}
+.studio-color{display:grid;place-items:center;width:100%;min-height:44px;border-radius:12px}
+.studio-color::before{
+  content:"";width:30px;height:30px;border-radius:50%;background:var(--swatch);
+  box-shadow:inset 0 0 0 1px #563e3825;
+}
+.studio-color[aria-pressed=true]::before{outline:2px solid #ab4c5a;outline-offset:2px}
+.pet-studio [data-remove-stage]{grid-column:1/-1;justify-self:center;background:none;border-color:transparent}
+.pet-studio #add-pet-stage{margin:4px 0;width:100%}
+.pet-studio .form-actions{flex-wrap:nowrap;margin-top:10px}
+.pet-studio [type=submit]{flex:1}
+.pet-studio :is(input,button,select){scroll-margin-block:82px}
+@media (hover:hover){
+  .studio-step:hover,.studio-color:hover{background:#fcecea}
+}
+@media (max-width:360px){
+  .pet-studio .pet-stage-editor{column-gap:8px}
+  .pet-studio .pet-stage-editor .form-field{font-size:13px}
+  .pet-studio :is(input,select){padding-inline:7px}
+  .studio-step{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .studio-scene .pet-stage-preview *{animation:none!important}
+}

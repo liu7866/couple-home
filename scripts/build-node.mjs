@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { mkdir, readFile, writeFile, cp } from 'node:fs/promises';
+import { mapUIAssets, standaloneAssets } from './ui-assets.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(root, 'dist-node');
@@ -18,14 +19,15 @@ await build({
     builder.onResolve({ filter: /(?:^|\/)password\.mjs$/ }, () => ({ path: resolve(root, 'server/password.mjs') }));
   } }],
 });
-let html = await readFile(resolve(root, 'app/home.html'), 'utf8');
+const template = await readFile(resolve(root, 'app/home.html'), 'utf8');
+let html = mapUIAssets(template, (tag, name) => name === 'app.js'
+  ? '<script src="/entry.js" defer></script>' + tag : tag);
 html = html.replace(/<a class="owner-login-link"[^>]*>.*?<\/a>/, '')
   .replace('首次入住？管理员先进入「双人设置」，为两位成员设置密码。', '<span id="entry-help">首次使用可以直接在这里设置密码。</span>')
-  .replace('<script src="/app.js', '<script src="/entry.js" defer></script><script src="/app.js')
   .replace('<head>', '<head><script>window.LITTLE_DAYS_STANDALONE=true;</script>');
 if (!html.includes('id="entry-help"') || !html.includes('src="/entry.js"')) throw new Error('首次设置入口模板未正确生成。');
 await writeFile(resolve(output, 'public/index.html'), html);
-for (const name of ['app.js', 'entry.js', 'pet-view.js', 'features.js', 'room-helpers.js', 'album.js', 'style.css', 'favicon.svg']) await cp(resolve(root, 'public', name), resolve(output, 'public', name));
+for (const name of standaloneAssets) await cp(resolve(root, 'public', name), resolve(output, 'public', name));
 await cp(resolve(root, 'drizzle'), resolve(output, 'drizzle'), { recursive: true });
 await cp(resolve(root, 'deploy/node'), resolve(output, 'deploy'), { recursive: true });
 await cp(resolve(root, 'deploy/node/environment.example'), resolve(output, '.env.example'));

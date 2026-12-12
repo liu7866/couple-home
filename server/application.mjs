@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { openDatabase, localBucket } from './storage.mjs';
 import { requests } from './request-context.mjs';
 import { HomeError } from '../lib/home-domain.mjs';
+import { standaloneAssets } from '../scripts/ui-assets.mjs';
 import { createEntry, identityNames } from './entry.mjs';
 import * as home from '../app/api/home/route.ts';
 import * as auth from '../app/api/auth/route.ts';
@@ -19,11 +20,12 @@ import * as albumSearch from '../app/api/album-search/route.ts';
 
 const routes = new Map([['/api/home', home], ['/api/auth', auth], ['/api/passwords', passwords],
   ['/api/recovery', recovery], ['/api/backup', backup], ['/api/restore', restore], ['/api/photos', photos], ['/api/album-ai', albumAIRoutes], ['/api/album-search', albumSearch]]);
-const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
-  ['/pet-view.js', ['pet-view.js', 'text/javascript; charset=utf-8']], ['/features.js', ['features.js', 'text/javascript; charset=utf-8']], ['/room-helpers.js', ['room-helpers.js', 'text/javascript; charset=utf-8']],
-  ['/style.css', ['style.css', 'text/css; charset=utf-8']], ['/favicon.svg', ['favicon.svg', 'image/svg+xml']]]);
-staticFiles.set('/entry.js', ['entry.js', 'text/javascript; charset=utf-8']);
-staticFiles.set('/album.js', ['album.js', 'text/javascript; charset=utf-8']);
+const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']]]);
+for (const name of standaloneAssets) {
+  const type = name.endsWith('.js') ? 'text/javascript; charset=utf-8'
+    : name.endsWith('.css') ? 'text/css; charset=utf-8' : 'image/svg+xml';
+  staticFiles.set('/' + name, [name, type]);
+}
 const loopback = value => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(value);
 const jsonError = (error, status) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
 

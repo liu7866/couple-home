@@ -9,11 +9,15 @@ const photos = [
   { id: 'dinner-photo', caption: '一起吃晚餐', created_at: date, ai: { description: '热汤和烤面包', category: '美食', tags: ['晚餐'], updatedAt: 1 } },
   { id: 'new-photo', caption: '还没整理的小猫', created_at: Date.UTC(2026, 8, 20), ai: null },
 ];
-function fixture(data = photos) {
-  const nodes = new Map(), calls = [], notes = []; let submit, formHTML, searchHandler;
-  const get = selector => { if (!nodes.has(selector)) nodes.set(selector, { value: '', dataset: {}, textContent: '' }); return nodes.get(selector); };
+function fixture(data = photos, { hash = '#/album', storage, legacy = false } = {}) {
+  const nodes = new Map(), calls = [], notes = [], listeners = new Map(); let submit, formHTML, searchHandler;
+  const get = selector => {
+    if (legacy && ['#album-density', '#album-order'].includes(selector)) return null;
+    if (!nodes.has(selector)) nodes.set(selector, { value: '', dataset: {}, textContent: '', setAttribute(name, value) { this[name] = value; } });
+    return nodes.get(selector);
+  };
   const context = vm.createContext({ state: { photos: structuredClone(data) }, me: { canManagePasswords: true }, ready: true, albumMonth: '', albumLimit: 12,
-    $: get, Date, Map, Set, JSON, console, location: { hash: '#/album' }, window: { addEventListener() {} },
+    $: get, Date, Map, Set, JSON, console, localStorage: storage, location: { hash }, window: { addEventListener(event, handler) { listeners.set(event, handler); } },
     renderContent: (selector, html) => { get(selector).innerHTML = html; }, esc: String, toast: text => notes.push(text),
     needReady: () => context.ready, requestModalClose: () => true, modal() {}, form: (html, fn) => { formHTML = html; submit = fn; }, close() {},
     renderAlbum: () => context.LittleDaysAlbum?.renderTools(), loadPagesPhotos() {}, refreshNow: async () => {}, confirm: () => true,
@@ -26,6 +30,8 @@ function fixture(data = photos) {
   });
   vm.runInContext(source, context);
   return { context, get, calls, notes, get submit() { return submit; }, get formHTML() { return formHTML; }, set search(fn) { searchHandler = fn; },
+    visit: hash => { context.location.hash = hash; listeners.get('little-days-page-change')(); },
+    order: value => { const select = get('#album-order'); select.value = value; select.onchange({ target: select }); },
     filter: month => [...context.LittleDaysAlbum.filter(context.state.photos, month || '')].map(p => p.id),
     input: value => { get('#album-query').value = value; get('#album-query').oninput({ target: { value } }); },
     flush: async () => { await Promise.resolve(); await Promise.resolve(); },
@@ -77,11 +83,31 @@ test('AI organization requires explicit consent, limits each batch, and stops af
   await f.submit({ get: () => 'on' }); assert.equal(f.calls.filter(call => call.options.method === 'POST').length, 1);
   assert.equal(f.get('#modal').dataset.busy, '0');
 });
+test('rapid organization clicks only open one confirmation and old forms cannot start a new session', async () => {
+  const f = fixture(); await f.flush();
+  let approvals = 0;
+  f.context.modal = () => { approvals++; };
+  const organize = f.get('#album-organize');
+  const first = organize.onclick(), second = organize.onclick();
+  assert.equal(organize.disabled, true);
+  await Promise.all([first, second]);
+  assert.equal(approvals, 1);
+  assert.equal(organize.disabled, false);
+  f.context.LittleDaysAlbum.reset();
+  await f.submit({ get: () => 'on' });
+  assert.equal(f.calls.filter(call => call.options.method === 'POST').length, 0);
+});
 test('unconfigured AI leaves ordinary search available and never analyzes automatically', async () => {
   const f = fixture(); await f.flush(); f.context.LittleDaysAlbum.reset();
   f.context.api = async () => ({ enabled: false, provider: '', canAnalyze: true, pendingIds: [], indexed: 0 });
   f.context.LittleDaysAlbum.renderTools(); await f.flush();
   assert.equal(f.get('#album-semantic').disabled, true); assert.equal(f.get('#album-organize').disabled, true);
+  assert.equal(f.get('#album-semantic').hidden, true);
+  assert.equal(f.get('#album-organize').hidden, true);
+  assert.equal(f.get('#album-ai-note').hidden, true);
+  assert.equal(f.get('#album-ai-note').textContent, '');
+  assert.equal(f.get('#album-ai-clear').hidden, false);
+  assert.match(f.get('#album-category').innerHTML, /美食（1）/);
   f.input('晚餐'); assert.deepEqual(f.filter(), ['dinner-photo']);
 });
 
@@ -93,4 +119,78 @@ test('new uploads appear on the first page and do not disturb the source or sema
  f.search=async()=>({matches:[{id:'memory-0'},{id:'memory-14'}],indexed:15});
  await f.get('#album-semantic').onclick();assert.deepEqual(f.filter(),['memory-0','memory-14']);
  f.context.LittleDaysAlbum.reset();assert.equal(f.filter()[0],'memory-14');
+});
+
+test('time ordering and reset work together with month, category and in-flight semantic searches', async () => {
+  const f = fixture(); await f.flush();
+  f.order('oldest');
+  assert.deepEqual(f.filter(), ['new-photo', 'beach-photo', 'dinner-photo']);
+  f.search = async () => ({ matches: [{ id: 'beach-photo' }, { id: 'new-photo' }], indexed: 2 });
+  f.input('心情'); await f.get('#album-semantic').onclick();
+  assert.equal(f.get('#album-order').disabled, true);
+  assert.deepEqual(f.filter(), ['beach-photo', 'new-photo']);
+  f.input(''); assert.equal(f.get('#album-order').disabled, false);
+  assert.equal(f.filter()[0], 'new-photo');
+  f.context.albumMonth = '2026-10'; f.get('#album-month').value = f.context.albumMonth;
+  f.get('#album-category').onchange({ target: { value: '风景' } });
+  let finish; f.search = () => new Promise(resolve => { finish = resolve; });
+  f.input('夕阳'); const search = f.get('#album-semantic').onclick();
+  f.get('#album-search-clear').onclick();
+  finish({ matches: [{ id: 'beach-photo' }], indexed: 2 }); await search;
+  assert.deepEqual(f.filter(), ['beach-photo', 'dinner-photo', 'new-photo']);
+  assert.equal(f.context.albumMonth, '');
+  for (const name of ['month','query','category']) assert.equal(f.get('#album-' + name).value, '');
+  assert.equal(f.get('#album-order').value, 'newest');
+  assert.equal(f.get('#album-order').disabled, false);
+});
+
+test('only grid density is saved locally and it does not reset pagination or search', async () => {
+  const saved = new Map(), storage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  const f = fixture(photos, { storage }); await f.flush();
+  assert.equal(f.get('#photo-list').dataset.density, 'normal');
+  assert.equal(f.get('#album-density').textContent, '紧凑排列');
+  f.input('热汤'); f.order('oldest'); f.context.albumLimit = 36;
+  f.get('#album-density').onclick();
+  assert.equal(f.get('#album-density')['aria-pressed'], 'true');
+  assert.equal(f.get('#album-density').textContent, '舒展排列');
+  assert.deepEqual(f.filter(), ['dinner-photo']); assert.equal(f.context.albumLimit, 36);
+  assert.deepEqual([...saved], [['little-days-album-density', 'compact']]);
+  const restored = fixture(photos, { storage }); await restored.flush();
+  assert.equal(restored.get('#photo-list').dataset.density, 'compact');
+  assert.equal(restored.get('#album-density')['aria-pressed'], 'true');
+  assert.deepEqual(restored.filter(), ['beach-photo', 'dinner-photo', 'new-photo']);
+  restored.get('#album-density').onclick();
+  assert.equal(restored.get('#album-density')['aria-pressed'], 'false');
+  assert.equal(restored.get('#photo-list').dataset.density, 'normal');
+});
+
+test('unavailable browser storage and old markup keep local album tools functional', async () => {
+  const f = fixture(photos, { storage: { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } } });
+  f.get('#album-density').onclick(); assert.equal(f.get('#photo-list').dataset.density, 'compact');
+  const legacy = fixture(photos, { legacy: true }); await legacy.flush();
+  legacy.input('晚餐'); assert.deepEqual(legacy.filter(), ['dinner-photo']);
+  legacy.get('#album-search-clear').onclick(); assert.equal(legacy.filter().length, 3);
+});
+
+test('AI status loads only in the album and refreshes after a partner adds or indexes photos', async () => {
+  const f = fixture(photos, { hash: '#/pet' });
+  f.context.LittleDaysAlbum.renderTools(); f.visit('#/home'); await f.flush();
+  assert.equal(f.calls.length, 0);
+  f.visit('#/album'); await f.flush();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.get('#album-semantic').hidden, false);
+  f.visit('#/wishes'); f.visit('#/album'); await f.flush();
+  assert.equal(f.calls.length, 1, 'no duplicate status fetch for unchanged photos');
+  f.get('#album-category').onchange({ target: { value: 'unindexed' } });
+  f.context.state.photos.push({ id: 'partner-photo', created_at: date + 10, ai: null });
+  f.context.LittleDaysAlbum.renderTools(); await f.flush();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.filter(), ['partner-photo', 'new-photo']);
+  f.visit('#/home');
+  f.context.state.photos.at(-1).ai = { updatedAt: 2, category: '其他' };
+  f.context.LittleDaysAlbum.renderTools(); await f.flush();
+  assert.equal(f.calls.length, 2);
+  f.visit('#album'); await f.flush();
+  assert.equal(f.calls.length, 3); assert.deepEqual(f.filter(), ['new-photo']);
+  assert.ok(f.calls.every(call => call.path === '/api/album-ai' && !call.options.method));
 });

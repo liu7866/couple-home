@@ -25,6 +25,53 @@ test('two members keep separate moods and both contributions',()=>{
  assert.equal(s.wishes.length,1);assert.equal(s.stories.length,1);
 });
 
+test('both members can edit a story without losing the original author or its date idea',()=>{
+ const id=crypto.randomUUID(),idea=crypto.randomUUID();
+ const expected={title:'看海',date:'2026-06-02',text:'晚霞很美'};
+ let s=applyOperation(initialState(now),op('story.add',{id,...expected}),alice,now);
+ s=applyOperation(s,op('idea.add',{id:idea,text:'去看海'}),bob,now);
+ s=applyOperation(s,op('idea.done',{id:idea,storyId:id}),bob,now);
+ const edit={id,expected,title:' 一起看海 ',date:'2026-06-03',text:' 日落时分 ',author:'another'};
+ const changed=applyOperation(s,op('story.edit',edit),bob,now);
+ assert.deepEqual(changed.stories,[{id,author:alice.userId,title:'一起看海',date:'2026-06-03',text:'日落时分'}]);
+ assert.equal(changed.dateIdeas[0].storyId,id);
+ assert.equal(s.stories[0].text,expected.text);
+ const restored=restoreState(changed,alice,now);
+ assert.equal(restored.dateIdeas[0].storyId,restored.stories[0].id);
+ assert.equal(restored.stories[0].title,'一起看海');
+ assert.throws(()=>applyOperation(changed,op('story.edit',edit),alice,now),e=>e.status===409);
+ const removed=applyOperation(changed,op('story.remove',{id}),alice,now);
+ assert.equal(removed.dateIdeas[0].storyId,'');
+ assert.equal(removed.dateIdeas[0].done,true);
+ assert.throws(()=>applyOperation(removed,op('story.edit',edit),bob,now),e=>e.status===409);
+});
+
+test('story edits validate the original fields, date, title and body before saving',()=>{
+ const id=crypto.randomUUID(),expected={title:'去海边',date:'2026-01-01',text:'冬天'};
+ const state=applyOperation(initialState(now),op('story.add',{id,...expected}),alice,now);
+ const apply=changes=>applyOperation(state,op('story.edit',{id,expected,...expected,...changes}),alice,now);
+ for(const patch of [{expected:undefined},{expected:{text:expected.text}},{title:' '},{title:'长'.repeat(41)},
+   {text:''},{text:'长'.repeat(1501)},{date:'2026-02-29'},{id:'!'}])assert.throws(()=>apply(patch),e=>e.status===400);
+ for(const key of ['date','text','title'])assert.throws(()=>apply({expected:{...expected,[key]:'旧值'}}),e=>e.status===409);
+ assert.equal(apply({title:'第一次看海'}).stories[0].title,'第一次看海');
+});
+
+test('changing wish text can coexist with marking complete but never overwrites another text edit',()=>{
+ const id=crypto.randomUUID(),expected={text:'周末去书店'};
+ const s=applyOperation(initialState(now),op('wish.add',{id,...expected}),alice,now);
+ const done=applyOperation(s,op('wish.toggle',{id,done:true}),alice,now+10);
+ const edit={id,expected,text:' 周末去旧书店 ',done:false,author:'another',createdAt:0,completedAt:0};
+ const changed=applyOperation(done,op('wish.edit',edit),bob,now+20);
+ assert.deepEqual(changed.wishes,[{id,text:'周末去旧书店',author:alice.userId,createdAt:now,done:true,completedAt:now+10}]);
+ assert.throws(()=>applyOperation(changed,op('wish.edit',edit),alice,now),e=>e.status===409);
+ for(const patch of [{expected:{}},{text:' '},{text:'长'.repeat(101)}]){
+   assert.throws(()=>applyOperation(s,op('wish.edit',{...edit,...patch}),bob,now),e=>e.status===400);
+ }
+ const removed=applyOperation(changed,op('wish.remove',{id}),bob,now);
+ assert.throws(()=>applyOperation(removed,op('wish.edit',edit),alice,now),e=>e.status===409);
+ assert.throws(()=>applyOperation(s,op('letter.edit',edit),alice,now),HomeError);
+});
+
 test('timed letters never return text before the agreed shared date',()=>{
  let s=applyOperation(initialState(now),op('letter.add',{id:crypto.randomUUID(),author:'A',text:'a secret for tomorrow',openDate:'2026-10-25'}),alice,now);
  const sealed=publicState(s,now);assert.equal(sealed.letters[0].text,'');assert.equal(sealed.letters[0].locked,true);
