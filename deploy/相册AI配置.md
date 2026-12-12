@@ -15,7 +15,16 @@
 
 ## 独立 Node.js 版配置
 
-在服务器自己的 `.env` 中添加下面四项，并换成所选服务的实际值：
+请按实际启动方式选择后端加载的私有配置文件。
+
+| 启动方式 | 配置文件及生效方法 |
+| --- | --- |
+| 源码目录运行 `pnpm run start:node` 或 `start-local.cmd` | 修改源码根目录的 `.env`，重启 Node 服务 |
+| 独立部署包运行 `start.cmd` 或 `node --env-file-if-exists=.env server.mjs` | 修改 `server.mjs` 同级的 `.env`，从该目录重启 |
+| 按[阿里云 / Linux 部署说明](node/部署说明.md)使用 systemd | 用 `sudoedit /etc/little-days.env` 补充配置，再运行 `sudo systemctl restart little-days.service` |
+| 按[Cloudflare Tunnel 指南](cloudflare-tunnel.md)手动运行 Node | 原命令不会自动加载 `.env`。将四项写入源码根目录的私有 `.env`，保留指南设置的 PowerShell 环境变量，在同一窗口用 `node --env-file=.env .\dist-node\server.mjs` 重启 |
+
+每次修改请保留原有的 `DATA_DIR`、`BACKUP_DIR`、`APP_ORIGIN` 等设置。向对应文件添加以下四项，换成所选服务的实际值。
 
 ```dotenv
 ALBUM_AI_BASE_URL=https://YOUR_PROVIDER/v1

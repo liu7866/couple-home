@@ -87,3 +87,30 @@ test('all selected decorations render in the main room and cancel restores saved
  roomContext.renderPetRoom({theme:'rose',items:['cushion','plant','rug','lamp','photo','stars']});assert.equal(main.dataset.theme,'rose');for(const id of ['cushion','plant','rug','lamp','photo','stars'])assert.match(outputs['#main-room-decor'],new RegExp('decor-'+id));
  nodes['#decorate-room'].onclick();handler();assert.equal(main.dataset.theme,'sage');assert.ok(!outputs['#main-room-decor'].includes('decor-cushion'));closeListener();assert.equal(main.dataset.theme,'cream');assert.match(outputs['#main-room-decor'],/decor-cushion/);
 });
+
+test('removing the first stage resets the new first threshold and keeps the preview editable',async()=>{
+ const rows=view.stagesFor(pet).map(stage=>{
+  const fields={};for(const name of ['name','start','kind','shape','color','accessory']){
+   fields['[name="stage'+name[0].toUpperCase()+name.slice(1)+'"]']={value:String(stage[name]),setCustomValidity(message){this.message=message}};
+  }
+  const remove={closest:()=>row};
+  const row={querySelector:selector=>selector==='[data-remove-stage]'?remove:fields[selector]||{},remove(){rows.splice(rows.indexOf(row),1)}};
+  return row;
+ });
+ const events={},list={children:rows,querySelectorAll:()=>rows,addEventListener:(type,fn)=>events[type]=fn};
+ const form={elements:{namedItem:()=>({value:'团团'})},addEventListener:(type,fn)=>events[type]=fn};
+ const nodes={'#pet-settings':{},'#pet-stage-list':list,'#active-form':form,'#add-pet-stage':{}};
+ let save,settings;
+ const ctx=vm.createContext({$:s=>nodes[s],state:{pet},LittleDaysPetView:view,needReady:()=>true,field:()=>'',esc:String,modal(){},form:(_,handler)=>save=handler,mutate:async(_,data)=>settings=data,close(){},toast(){}});
+ vm.runInContext(source.slice(source.indexOf("$('#pet-settings').onclick="),source.indexOf("$('#care-history').onclick=")),ctx);
+ nodes['#pet-settings'].onclick();
+ const threshold=i=>rows[i].querySelector('[name="stageStart"]');
+ assert.equal(threshold(0).readOnly,true);assert.equal(threshold(1).readOnly,false);
+ events.click({target:{closest:()=>rows[0].querySelector('[data-remove-stage]')}});
+ assert.equal(rows.length,2);assert.equal(threshold(0).value,'0');assert.equal(threshold(0).readOnly,true);
+ assert.equal(rows[0].querySelector('[data-remove-stage]').disabled,true);
+ threshold(1).value='0';events.input();assert.match(threshold(1).message,/成长值/);
+ threshold(1).value='20';events.input();assert.equal(threshold(1).message,'');
+ await save({get:()=>pet.name,getAll:name=>rows.map(row=>row.querySelector('[name="'+name+'"]').value)});
+ assert.deepEqual(Array.from(settings.stages,s=>s.start),[0,20]);assert.equal(settings.stages[0].shape,'young');
+});

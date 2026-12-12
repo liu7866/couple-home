@@ -11,5 +11,7 @@ export async function GET(_req:Request,{params}:Params){try{
 export async function DELETE(req:Request,{params}:Params){try{
   requireSameOrigin(req);const c=await context(),{id}=await params;
   const p=await c.db.prepare('SELECT object_key FROM photos WHERE id=?').bind(id).first<{object_key:string}>();if(!p)throw new HomeError('照片已被移除。',404);
-  await c.db.prepare('DELETE FROM photos WHERE id=?').bind(id).run();await c.bucket.delete(p.object_key);return json({ok:true});
+  const deleted=await c.db.prepare('DELETE FROM photos WHERE id=? AND object_key=?').bind(id,p.object_key).run();
+  if(!deleted.meta.changes)throw new HomeError('照片已移除或重新上传，请刷新相册。',409);
+  await c.bucket.delete(p.object_key);return json({ok:true});
 }catch(e){return fail(e)}}

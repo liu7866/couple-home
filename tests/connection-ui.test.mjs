@@ -9,3 +9,11 @@ test('only an authenticated API rejection expires a session; a bad login keeps i
  const f=fixture(Response.json({error:'已过期'},{status:401}));await assert.rejects(()=>f.c.api('/api/home'),e=>e.status===401);assert.equal(f.locks,1);
  const login=fixture(Response.json({error:'密码不正确'},{status:401}));await assert.rejects(()=>login.c.api('/api/auth'),e=>e.status===401);assert.equal(login.locks,0);
 });
+
+test('a wrong recovery code keeps the reset form open while protected actions still lock',async()=>{
+ for(const method of ['PUT','POST']){
+  const f=fixture(Response.json({error:'身份或恢复码不正确。'},{status:401}));
+  await assert.rejects(()=>f.c.api('/api/recovery',{method}),e=>e.status===401);
+  assert.equal(f.locks,method==='PUT'?0:1);
+ }
+});

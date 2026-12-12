@@ -6,7 +6,7 @@ test('starting and saving a new story preserves an unrecovered older draft',()=>
  const toggle={checked:false},note={},restore={remove(){}},clear={},box={querySelector:s=>({'input':toggle,'.draft-status':note,'#restore-draft':restore,'#clear-draft':clear})[s]};
  const inputs={date:{value:'2026-10-24'},title:{value:''},text:{value:''}};const handlers={};
  const form={dataset:{},elements:{namedItem:name=>inputs[name]},querySelector:()=>({before(){}}),addEventListener:(type,fn)=>handlers[type]=fn};
- class Values{constructor(f){this.values=Object.entries(inputs).map(([k,input])=>[k,input.value])}[Symbol.iterator](){return this.values[Symbol.iterator]()}}
+ class Values{constructor(){this.values=Object.entries(inputs).map(([k,input])=>[k,input.value])}[Symbol.iterator](){return this.values[Symbol.iterator]()}}
  let allowRestore=false;const c=vm.createContext({me:{slot:1},API_ORIGIN:'test',localStorage:storage,document:{createElement:()=>box},FormData:Values,formSnapshot:()=>JSON.stringify(Object.values(inputs).map(i=>i.value)),confirm:()=>allowRestore});
  vm.runInContext(helper,c);vm.runInContext('const {createDraftStore}=LittleDaysHelpers;'+code,c);
  const store=c.LittleDaysHelpers.createDraftStore(storage,'test:1');store.write('story',{title:'原来的草稿',text:'不能丢掉这段话',date:'2026-10-23'});

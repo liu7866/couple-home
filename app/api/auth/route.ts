@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { json, fail, requireSameOrigin, parseObject } from '../../../lib/home-server';
+import { fail, requireSameOrigin, parseObject } from '../../../lib/home-server';
 import { hashToken, randomToken, sessionCookie, cookieTokens, clearSessionCookies, SESSION_MS } from '../../../lib/home-auth';
 import { HomeError } from '../../../lib/home-domain.mjs';
 import { verifyPassword } from '../../../lib/password.mjs';

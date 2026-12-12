@@ -4,7 +4,7 @@ import { applyStoredOperation } from '../../../lib/home-repository.mjs';
 export const dynamic='force-dynamic';
 export async function GET(req:Request){try{
   const view=await snapshot(await context());
-  if(new URL(req.url).searchParams.get('since')===view.syncTag){const {state,...meta}=view;return json({...meta,unchanged:true})}
+  if(new URL(req.url).searchParams.get('since')===view.syncTag){return json({...view,state:undefined,unchanged:true})}
   return json(view);
 }catch(e){return fail(e)}}
 export async function POST(req:Request){

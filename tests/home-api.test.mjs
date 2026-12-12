@@ -179,3 +179,13 @@ test('optional album AI routes remain private and disabled when no provider is c
  const disabled=await mf.dispatchFetch(origin+'/api/album-search',{method:'POST',headers:{...auth('alice'),Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({query:'海边'})});assert.equal(disabled.status,503);
  const consent=await mf.dispatchFetch(origin+'/api/album-ai',{method:'POST',headers:{...auth('alice'),Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({photoId:'fixture-photo'})});assert.equal(consent.status,400);
 });
+
+test('a partial readable export cannot replace sealed content through the restore endpoint',async()=>{
+ const before=await (await get('/api/backup','alice')).json();
+ const partial=await (await get('/api/home','alice')).json();
+ partial.state.letters=partial.state.letters.filter(row=>!row.locked);
+ const response=await mf.dispatchFetch(origin+'/api/restore',{method:'POST',headers:{...identity('alice'),Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({confirmation:'恢复小屋',expectedRevision:before.revision,data:partial.state})});
+ assert.equal(response.status,400);assert.match((await response.json()).error,/合并/);
+ const after=await (await get('/api/backup','alice')).json();
+ assert.equal(after.revision,before.revision);assert.deepEqual(after.state,before.state);
+});

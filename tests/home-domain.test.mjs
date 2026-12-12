@@ -51,6 +51,74 @@ test('sleep and care converge using elapsed server time',()=>{
  const rested=petNow(s.pet,now+6*60e3);assert.ok(rested.energy>48);assert.ok(rested.energy<=100);
 });
 
+test('frequent care during sleep retains fractional recovery through a backup and restore',()=>{
+ let s=initialState(now);s.pet.energy=30;
+ s=applyOperation(s,op('pet.care',{action:'sleep'}),alice,now);
+ for(let i=1;i<=12;i++){
+  const at=now+i*25000;
+  s=applyOperation(s,op('pet.care',{action:'pet'}),i%2?alice:bob,at);
+  if(i===6)s=restoreState(JSON.parse(JSON.stringify(s)),alice,at);
+ }
+ const wake=now+300000;
+ assert.ok(Math.abs(s.pet.energy-(30+8+12*3+59.4/12))<1e-9);
+ assert.equal(publicState(s,wake,1).pet.energy,79);
+ assert.equal(s.pet.careLog.length,13);
+});
+
+test('care and duet rewards stop at the maximum restorable growth value',()=>{
+ for(const duet of [false,true]){
+  let s=initialState(now);s.pet.xp=99999999;
+  if(duet){
+   s=applyOperation(s,op('pet.duet',{}),alice,now);
+   s=applyOperation(s,op('pet.duet',{}),bob,now+1000);
+  }else s=applyOperation(s,op('pet.care',{action:'feed'}),alice,now);
+  assert.equal(s.pet.xp,100000000);
+  s=applyOperation(s,op('pet.care',{action:'pet'}),alice,now+2000);
+  const restored=restoreState(s,alice,now+2000);
+  assert.equal(restored.pet.xp,100000000);
+  assert.deepEqual(restored.pet.careLog.map(l=>l.action),['pet',duet?'duet':'feed']);
+ }
+});
+
+test('merge preserves customized home details without a start date and seeds a new home',()=>{
+ const backup={...initialState(now),names:['月','林'],start:'2026-01-01',intro:'备份的介绍'};
+ const merge=current=>applyOperation(current,op('import',{data:backup}),alice,now);
+ for(const changed of [{names:['花','我']},{names:['你','草']},{intro:'现在的介绍'}]){
+  const current={...initialState(now),...changed},merged=merge(current);
+  assert.deepEqual(merged.names,current.names);
+  assert.equal(merged.intro,current.intro);
+  assert.equal(merged.start,'');
+ }
+ const standalone=merge({...initialState(now),names:['成员一','成员二']});
+ assert.deepEqual(standalone.names,backup.names);
+ const fresh=merge(initialState(now));
+ assert.deepEqual(fresh.names,backup.names);
+ assert.equal(fresh.start,backup.start);
+ assert.equal(fresh.intro,backup.intro);
+});
+
+test('readable exports can merge but cannot replace a home with a partial snapshot',()=>{
+ let full=applyOperation(initialState(now),op('letter.add',{id:crypto.randomUUID(),author:'月',text:'未来见',openDate:'2099-01-01'}),alice,now);
+ full=applyOperation(full,op('daily.answer',{answer:'未揭晓'}),bob,now);
+ delete full.pet.cooldowns;
+ const day=sharedToday(now),readable=publicState(full,now,1);
+ readable.letters=readable.letters.filter(l=>!l.locked);
+ readable.note='未到约定日期的未来信仍保留云端，未包含在此导出中。';
+ const merged=applyOperation(full,op('import',{data:readable}),alice,now);
+ assert.deepEqual(merged.letters,full.letters);
+ assert.deepEqual(merged.daily,full.daily);
+ for(const data of [
+  readable,{...full,note:readable.note},{...full,dailyPrompt:readable.dailyPrompt},
+  ...[true,false].map(locked=>({...full,letters:[{...full.letters[0],locked}]})),
+  ...[{answeredSlots:[2]},{revealed:false}].map(fields=>({...full,daily:{[day]:{...full.daily[day],...fields}}}))
+ ])assert.throws(()=>restoreState(data,alice,now),e=>e instanceof HomeError&&e.status===400&&/合并/.test(e.message));
+ for(const data of [full,{...full,backup:{format:'little-days-full-backup',version:1,containsSealedLetters:true}}]){
+  const restored=restoreState(data,alice,now);
+  assert.equal(restored.letters[0].text,'未来见');
+  assert.equal(restored.daily[day].answers[2].text,'未揭晓');
+ }
+});
+
 test('imports merge and deduplicate without deleting cloud records or the pet',()=>{
  let s=initialState(now);s=applyOperation(s,op('wish.add',{id:crypto.randomUUID(),text:'看海'}),bob,now);s.pet.xp=250;
  const data={v:1,names:['月','林'],start:'2026-01-01',intro:'你好',stories:[],wishes:[{text:'看海',done:true},{text:'看日出',done:false}],letters:[],anniversaries:[],photos:[]};

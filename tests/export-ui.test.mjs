@@ -49,3 +49,38 @@ test('existing backup JPEG data URLs with media type parameters remain importabl
  vm.runInContext(code,c);const backup={v:2,names:['A','B'],photos:[{id:'legacy',data:'data:image/jpeg;charset=binary;base64,/9j/'}],stories:[],wishes:[],letters:[],anniversaries:[]};
  c.importConfirm(backup);await nodes['#confirm-import'].onclick();assert.equal(uploaded,1);assert.equal(merged,true);
 });
+
+function previewFixture(){
+ const code=source.slice(source.indexOf('function importConfirm('),source.indexOf('function importData()'));
+ const nodes={'#confirm-import':{},'#cancel-import':{},'#restore-progress':{},'#modal':{dataset:{}},'#restore-mode':{value:'restore'},'#restore-confirm':{value:'恢复小屋'}};
+ const result={html:'',message:'',writes:[]};
+ const context=vm.createContext({revision:1,requestId:0,me:{canManagePasswords:true},state:{photos:[]},modal:(_,html)=>result.html=html,toast:x=>result.message=x,esc:String,close(){},fetch,crypto,Blob,Date,Map,
+  $:s=>nodes[s]||null,uploadPhoto:async()=>{result.writes.push('photo');return{id:'uploaded'}},mutate:async kind=>result.writes.push(kind),
+  api:async path=>result.writes.push(path),accept(){},refreshNow:async()=>{},checkMigration(){}});
+ vm.runInContext(code,context);
+ return {result,nodes,async run(data){context.importConfirm(data);await nodes['#confirm-import'].onclick?.()}};
+}
+const base={v:2,names:['A','B'],pet:{name:'团团'},photos:[],stories:[],wishes:[],letters:[],anniversaries:[]};
+
+test('readable exports only merge, even with an administrator and a stale restore selector',async()=>{
+ for(const extra of [{note:'仅合并'},{dailyPrompt:{}},{letters:[{locked:false}]},{daily:{today:{answeredSlots:[2]}}},{daily:{today:{revealed:false}}}]){
+  const f=previewFixture();await f.run({...base,...extra});assert.doesNotMatch(f.result.html,/id="restore-mode"/);
+  assert.match(f.result.html,/只能合并/);assert.deepEqual(f.result.writes,['import']);
+ }
+ const legacy=previewFixture();await legacy.run(base);assert.deepEqual(legacy.result.writes,['/api/restore']);
+});
+
+test('a full photo manifest must match all photos before any upload or state write',async()=>{
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new Uint8Array([255,216,255]))).toString('hex');
+ const full={...base,photos:['one','two'].map(id=>({id,data:'data:image/jpeg;base64,/9j/'})),backup:{format:'little-days-full-backup',version:1,containsSealedLetters:true,photoCount:2,photoChecksums:{one:digest,two:digest}}};
+ for(const breakBackup of [
+  d=>d.photos.pop(),d=>d.photos[1].id='one',d=>delete d.backup.photoChecksums.two,d=>delete d.backup.photoChecksums,
+  d=>d.backup.photoChecksums.two='',d=>d.backup.photoChecksums.extra=digest,d=>d.backup.photoChecksums.two='a'.repeat(64)
+ ]){
+  const broken=structuredClone(full);breakBackup(broken);
+  const f=previewFixture();await f.run(broken);assert.deepEqual(f.result.writes,[]);
+  assert.match(f.result.message||f.nodes['#restore-progress'].textContent,/照片/);
+ }
+ const ok=previewFixture();await ok.run(full);assert.match(ok.result.html,/id="restore-mode"/);
+ assert.deepEqual(ok.result.writes,['photo','photo','/api/restore']);
+});

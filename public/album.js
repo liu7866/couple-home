@@ -11,6 +11,7 @@
       (!category || (category === 'unindexed' ? (config?.enabled ? config.pendingIds.includes(photo.id) : !photo.ai) : photo.ai?.category === category)) &&
       (rank ? rank.has(photo.id) : words.every(word => [photo.caption, photo.ai?.description, ...(photo.ai?.tags || [])].join(' ').toLocaleLowerCase().includes(word))));
     if (rank) result.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+    else result.sort((a, b) => b.created_at - a.created_at);
     return result;
   }
   function paint() { albumLimit = 12; renderAlbum(); loadPagesPhotos(); }

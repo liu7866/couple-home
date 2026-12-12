@@ -187,6 +187,71 @@ test('standalone server works with no Cloudflare or ChatGPT identity', async t =
     }
   });
 
+  const uploadSharedPhoto = (caption, cookie, createdAt) => {
+    const form = new FormData();
+    form.append('photo', new File([jpeg], 'shared.jpg', { type: 'image/jpeg' }));
+    form.append('caption', caption);
+    form.append('merge', '1');
+    if (createdAt !== undefined) form.append('created_at', String(createdAt));
+    return call('/api/photos', { method: 'POST', headers: { Origin: origin, Cookie: cookie }, body: form });
+  };
+  const removePhoto = id => call('/api/photos/' + id, { method: 'DELETE', headers: { Origin: origin, Cookie: ownerCookie } });
+
+  await t.test('a late object deletion cannot erase a partner’s re-upload of the same photo', async () => {
+    const caption = '重复收藏的海边';
+    const first = await uploadSharedPhoto(caption, ownerCookie);
+    assert.equal(first.status, 200);
+    const { id } = await first.json();
+    const bucket = app.env.BUCKET, remove = bucket.delete;
+    let replacement;
+    try {
+      bucket.delete = async key => {
+        bucket.delete = remove;
+        replacement = await uploadSharedPhoto(caption, partnerCookie);
+        return remove(key);
+      };
+      const deleted = await removePhoto(id);
+      assert.equal(deleted.status, 200);
+      assert.equal(replacement.status, 200);
+      assert.equal((await replacement.json()).id, id);
+      const image = await get('/api/photos/' + id, partnerCookie);
+      assert.equal(image.status, 200);
+      assert.deepEqual(Buffer.from(await image.arrayBuffer()), jpeg);
+      assert.equal((await readdir(resolve(dataDir, 'photos'))).length, 2);
+    } finally {
+      bucket.delete = remove;
+      await removePhoto(id);
+    }
+  });
+
+  await t.test('overlapping identical uploads keep a single object and the earliest backup date', async () => {
+    const caption = '两人同时导入', earliest = Date.UTC(2025, 2, 8);
+    const bucket = app.env.BUCKET, put = bucket.put;
+    let winner, id;
+    try {
+      bucket.put = async (...args) => {
+        bucket.put = put;
+        await put(...args);
+        // Commit the partner's copy before the first upload can insert its row.
+        winner = await uploadSharedPhoto(caption, partnerCookie, earliest + 86400000);
+      };
+      const retry = await uploadSharedPhoto(caption, ownerCookie, earliest);
+      assert.equal(winner.status, 200);
+      id = (await winner.json()).id;
+      assert.equal(retry.status, 200);
+      const duplicate = await retry.json();
+      assert.equal(duplicate.id, id);
+      assert.equal(duplicate.existed, true);
+      const row = app.db.raw.prepare('SELECT created_at,object_key FROM photos WHERE id=?').get(id);
+      assert.equal(row.created_at, earliest);
+      assert.deepEqual(await readFile(resolve(dataDir, row.object_key)), jpeg);
+      assert.equal((await readdir(resolve(dataDir, 'photos'))).length, 2);
+    } finally {
+      bucket.put = put;
+      if (id) await removePhoto(id);
+    }
+  });
+
   await t.test('records, account permissions, photos and sessions survive a server restart', async () => {
     const before = await (await get('/api/home', ownerCookie)).json();
     await app.close(); await start();

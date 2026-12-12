@@ -10,11 +10,20 @@ window.LittleDaysEntry = {
  async start(){
   loginRequired=true;
   try{
-   const entry=await api('/api/entry');this.applyNames(entry.identityNames);this.showEntryActions(entry);
-   if(entry.setupRequired){this.showSetup(entry.requiresSetupCode);return}
-   document.querySelector('#entry-help').textContent='身份名称可由管理员在小屋设置中修改。';
+   const entry=await api('/api/entry');this.applyNames(entry.identityNames);showConnectionRetry(false);
+   if(entry.setupRequired){this.showEntryActions(entry);this.showSetup(entry.requiresSetupCode);return}
+   this.showExistingHome();
    loginRequired=false;await sync(true);
   }catch(error){document.querySelector('#login-note').textContent=error.message;showConnectionRetry(true)}
+ },
+ showExistingHome(){
+  const setup=document.querySelector('#setup-form');
+  if(setup){setup.reset();setup.remove()}
+  if(this.loginHeading!=null)document.querySelector('.key-login-card h1').innerHTML=this.loginHeading;
+  document.querySelector('#entry-help').textContent='身份名称可由管理员在小屋设置中修改。';
+  document.querySelector('#key-login-form').hidden=false;
+  document.querySelector('#forgot-password').hidden=false;
+  this.showEntryActions({setupRequired:false});
  },
  showEntryActions(entry){
   let actions=document.querySelector('#entry-actions');
@@ -36,7 +45,9 @@ window.LittleDaysEntry = {
   document.querySelector('#key-login-form').hidden=true;
   document.querySelector('#forgot-password').hidden=true;
   document.querySelector('#login-note').textContent='成员一拥有管理员权限。请为两位成员分别设置密码。';
-  document.querySelector('.key-login-card h1').innerHTML='给我们的小屋，<br><span>设置两把钥匙。</span>';
+  const heading=document.querySelector('.key-login-card h1');
+  this.loginHeading??=heading.innerHTML;
+  heading.innerHTML='给我们的小屋，<br><span>设置两把钥匙。</span>';
   document.querySelector('#entry-help').textContent='创建后可在设置中自定义两种身份的名称。';
   let setup=document.querySelector('#setup-form');
   if(!setup){setup=document.createElement('form');setup.id='setup-form';document.querySelector('#key-login-form').after(setup)}
@@ -53,7 +64,7 @@ window.LittleDaysEntry = {
     if(passwords.some((value,index)=>value!==confirmations[index]))throw new Error('请确认两位成员各自的密码，两次输入需要一致。');
     note.textContent='正在为你们准备小屋……';
     await api('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passwords,confirmations,code:data.get('code')||''})});
-    setup.reset();setup.remove();document.querySelector('#key-login-form').hidden=false;document.querySelector('#forgot-password').hidden=false;
+    this.showExistingHome();
     loginRequired=false;await refreshNow();editSettings();toast('密码已设置，现在来布置你们的小屋 ♡');
    }catch(error){note.textContent=error.message;if(error.status===409){setup.reset();location.reload();}}
    finally{button.disabled=false}

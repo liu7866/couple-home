@@ -84,3 +84,13 @@ test('unconfigured AI leaves ordinary search available and never analyzes automa
   assert.equal(f.get('#album-semantic').disabled, true); assert.equal(f.get('#album-organize').disabled, true);
   f.input('晚餐'); assert.deepEqual(f.filter(), ['dinner-photo']);
 });
+
+test('new uploads appear on the first page and do not disturb the source or semantic ranking',async()=>{
+ const items=Array.from({length:15},(_,i)=>({id:'memory-'+i,caption:'回忆',created_at:date+i}));
+ const f=fixture(items);await f.flush();
+ assert.equal(f.filter()[0],'memory-14');assert.equal(f.context.state.photos[0].id,'memory-0');
+ f.input('回忆');assert.equal(f.filter()[0],'memory-14');
+ f.search=async()=>({matches:[{id:'memory-0'},{id:'memory-14'}],indexed:15});
+ await f.get('#album-semantic').onclick();assert.deepEqual(f.filter(),['memory-0','memory-14']);
+ f.context.LittleDaysAlbum.reset();assert.equal(f.filter()[0],'memory-14');
+});
