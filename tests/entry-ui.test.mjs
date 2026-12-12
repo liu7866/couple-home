@@ -63,7 +63,7 @@ test('the complete browser script set opens settings and pet design after authen
  const nodes=new Map();
  function element(){
   return {dataset:{},style:{},options:[],children:[],classList:{toggle(){},add(){},remove(){}},
-   addEventListener(){},setAttribute(){},before(){},remove(){},prepend(){},append(){},replaceChildren(){},focus(){},scrollIntoView(){},
+   addEventListener(){},setAttribute(){},removeAttribute(){},before(){},remove(){},prepend(){},append(){},replaceChildren(){},focus(){},scrollIntoView(){},
    querySelector:get,querySelectorAll:()=>[],showModal(){this.open=true},close(){this.open=false}};
  }
  function get(selector){

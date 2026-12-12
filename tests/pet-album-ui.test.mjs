@@ -111,6 +111,9 @@ test('removing the first stage resets the new first threshold and keeps the prev
  assert.equal(rows[0].querySelector('[data-remove-stage]').disabled,true);
  threshold(1).value='0';events.input();assert.match(threshold(1).message,/成长值/);
  threshold(1).value='20';events.input();assert.equal(threshold(1).message,'');
+ ctx.state.pet={...pet,name:'对方修改的名字',kind:'bunny',color:'rose'};
  await save({get:()=>pet.name,getAll:name=>rows.map(row=>row.querySelector('[name="'+name+'"]').value)});
+ assert.deepEqual(JSON.parse(JSON.stringify(settings.expected)),{name:pet.name,petKind:'cat',color:'cream',stages:null});
+ assert.equal(settings.petKind,'cat');assert.equal(settings.color,'cream');
  assert.deepEqual(Array.from(settings.stages,s=>s.start),[0,20]);assert.equal(settings.stages[0].shape,'young');
 });

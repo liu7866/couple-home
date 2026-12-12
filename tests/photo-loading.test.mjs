@@ -33,3 +33,35 @@ test('failed visible photos retry after backoff, without another room change',as
  const f=fixture(1);f.images[0].visible=true;const failed=f.run();f.pending.shift()(new Response('',{status:503}));await failed;
  await f.run();assert.equal(f.requests.length,1);f.advance(12001);const retry=f.run();assert.equal(f.requests.length,2);f.pending.shift()();await retry;assert.ok(f.images[0].src.startsWith('blob:'));await f.run();assert.equal(f.requests.length,2);
 });
+
+test('offscreen Pages photos release old URLs, preserve visible images and reload after scrolling back',async()=>{
+ const f=fixture(26);
+ f.context.photoSource=id=>'placeholder:'+id;
+ f.images.forEach((img,i)=>{
+  img.src='blob:old-'+i;
+  f.context.photoCache.set(img.dataset.photoId,{url:img.src,bytes:1024});
+ });
+ f.images[0].visible=true;
+ await f.run();
+ assert.equal(f.context.photoCache.size,17);
+ assert.equal(f.images[0].src,'blob:old-0');
+ assert.equal(f.revoked.length,9);
+ assert.equal(f.images[1].src,'placeholder:photo-1');
+ f.images[1].visible=true;
+ const load=f.run();
+ assert.deepEqual(f.requests,['/api/photos/photo-1']);
+ f.pending.shift()();
+ await load;
+ assert.match(f.images[1].src,/^blob:test-/);
+ assert.equal(f.revoked.includes('blob:old-0'),false);
+});
+
+test('offscreen cache is also bounded by compressed file size',async()=>{
+ const f=fixture(8);
+ f.context.photoSource=()=> 'placeholder';
+ for(const img of f.images)f.context.photoCache.set(img.dataset.photoId,{url:img.dataset.photoId,bytes:4*1024*1024});
+ await f.run();
+ assert.equal(f.context.photoCache.size,3);
+ assert.equal(f.revoked.length,5);
+ assert.equal(f.requests.length,0);
+});

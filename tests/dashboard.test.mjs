@@ -10,7 +10,7 @@ function fixture(day = '2026-12-12') {
   const nodes = new Map(), preferences = new Map();
   function get(key) {
     if (!nodes.has(key)) nodes.set(key, {
-      dataset: {}, listeners: {}, clicks: 0,
+      dataset: {}, listeners: {}, clicks: 0, removeAttribute(name){delete this[name];},classList:{remove(){},toggle(){}},
       click() { this.clicks++; this.onclick?.(); },
       addEventListener(name, handle) { this.listeners[name] = handle; },
       querySelectorAll() { return []; }, append() {},
@@ -18,7 +18,7 @@ function fixture(day = '2026-12-12') {
     return nodes.get(key);
   }
   const context = vm.createContext({
-    $: get, today: () => day, me: {slot: 1}, window: {visualViewport: {scale: 1}},
+    $: get, ready:true, API_ORIGIN:'', today: () => day, me: {slot: 1}, window: {visualViewport: {scale: 1}},
     state: { stories: [], letters: [], photos: [], pet: {name:'小兔'}, wishes: [{done: true}, {done:false}], anniversaries: [] },
     document: { body:get('body'), querySelectorAll: () => [], createElement: get },
     localStorage: { getItem: key => preferences.get(key), setItem: (key, value) => preferences.set(key, value) },
@@ -135,4 +135,35 @@ test('calendar uses the viewed month by default and follows the saved event date
   assert.ok(refreshed);
   assert.equal(context.calendarView,'2027-03');
   assert.equal(context.calendarSelected,'2027-03-20');
+});
+
+test('cover stores just a photo id per member and restores the illustration after a deletion',()=>{
+ const {context,api,get,preferences}=fixture();
+ Object.assign(context,{photoSource:id=>'blob:'+id,close(){},loadPagesPhotos(){},toast(){}});
+ context.localStorage.removeItem=key=>preferences.delete(key);
+ context.state.photos=[{id:'sea',caption:'海边'}];
+ api.chooseCover('sea');
+ assert.deepEqual([...preferences.values()],['sea']);
+ assert.equal(get('#hero-cover').src,'blob:sea');
+ context.me.slot=2;api.render();
+ assert.equal(get('#hero-cover').src,undefined);
+ assert.equal(get('#original-cover').hidden,true);
+ context.me.slot=1;api.render();
+ assert.equal(get('#hero-cover').hidden,false);
+ context.state.photos=[];api.render();
+ assert.equal(get('#hero-cover').src,undefined);
+ assert.equal(preferences.size,0);
+});
+
+test('a blocked storage API keeps the current cover in memory and allows restoring the illustration',()=>{
+ const {context,api,get}=fixture();
+ Object.assign(context,{photoSource:id=>'blob:'+id,close(){},loadPagesPhotos(){},toast(){}});
+ context.localStorage.setItem=()=>{throw Error('unavailable');};
+ context.state.photos=[{id:'today'}];
+ api.chooseCover('today');
+ api.render();
+ assert.equal(get('#hero-cover').src,'blob:today');
+ get('#original-cover').click();
+ assert.equal(get('#hero-cover').hidden,true);
+ assert.equal(get('#hero-cover').src,undefined);
 });

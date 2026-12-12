@@ -80,7 +80,71 @@
     drawDates();
   };
 
+  // Store only a photo ID. Images are fetched after login through the normal photo loader.
+  let coverOwner = '', coverId = '';
+  function clearCover() {
+    coverOwner = coverId = '';
+    const img = $('#hero-cover');
+    img.hidden = true;
+    img.onload = img.onerror = null;
+    img.removeAttribute('src');
+    delete img.dataset.photoId;
+    $('#original-cover').hidden = true;
+  }
+
+  function displayCover() {
+    if (!ready || !me?.slot) return;
+    const key = 'little-days:cover:' + API_ORIGIN + ':' + me.slot;
+    if (key !== coverOwner) {
+      clearCover();
+      coverOwner = key;
+      try { coverId = localStorage.getItem(key) || ''; } catch { /* In-memory selection still works. */ }
+    }
+    const photo = state.photos.find(item => item.id === coverId);
+    if (!photo) {
+      if (coverId) chooseCover('');
+      return;
+    }
+    const img = $('#hero-cover');
+    if (img.dataset.photoId === coverId) return;
+    img.dataset.photoId = coverId;
+    img.alt = photo.caption || '小屋封面';
+    img.onload = () => {
+      if (img.dataset.photoId !== coverId) return;
+      img.classList.toggle('loaded', !img.src.startsWith('data:image/gif'));
+    };
+    img.onerror = () => img.classList.remove('loaded');
+    img.classList.remove('loaded');
+    img.src = photoSource(coverId);
+    img.hidden = false;
+    $('#original-cover').hidden = false;
+  }
+
+  function chooseCover(id) {
+    if (!ready || !me?.slot || !coverOwner) return;
+    if (id && !state.photos.some(row => row.id === id)) {
+      toast('这张照片已被移除，请重新选择。');
+      return;
+    }
+    const key = coverOwner;
+    clearCover();
+    coverOwner = key;
+    coverId = id;
+    let saved = true;
+    try {
+      if (id) localStorage.setItem(key, id);
+      else localStorage.removeItem(key);
+    } catch { saved = false; }
+    displayCover();
+    loadPagesPhotos();
+    if (id) close();
+    toast(!saved ? '浏览器限制了本地存储，本次选择仅在当前页面生效。' :
+      id ? '已设为你在此浏览器的小屋封面。' : '已恢复湖畔小屋插画。');
+  }
+  $('#original-cover').onclick = () => chooseCover('');
+
   function render() {
+    displayCover();
     const now = today();
     const day = new Date(now + 'T00:00:00Z');
     $('#garden-date').textContent = (day.getUTCMonth() + 1) + ' 月 ' + day.getUTCDate() + ' 日  ·  星期' + '日一二三四五六'[day.getUTCDay()];
@@ -124,6 +188,6 @@
     }, { passive: true });
   }
 
-  root.LittleDaysDashboard = { render, bindSwipe, settings };
+  root.LittleDaysDashboard = { render, bindSwipe, settings, clearCover, chooseCover };
   render();
 })(globalThis);

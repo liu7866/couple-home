@@ -15,6 +15,66 @@ test('both members can customize stages and full backups restore them without ch
  for(const invalid of [[stages[0]], [{...stages[0],start:1},stages[1]],[stages[0],{...stages[1],start:0}],[stages[0],{...stages[1],color:'red;evil'}]])assert.throws(()=>applyOperation(s,op('pet.settings',{...payload,stages:invalid}),bob,now),HomeError);
 });
 
+test('home settings check both names, the start date and intro without blocking unrelated activity',()=>{
+ const home=initialState(now);
+ const expected={names:[...home.names],start:home.start,intro:home.intro};
+ const save=state=>applyOperation(state,op('settings',{...expected,intro:'每天见面',expected}),bob,now);
+ for(const change of [{names:['阿春','我']},{names:['你','阿秋']},{start:'2025-01-01'},{intro:'新家'}]){
+   const updated=applyOperation(home,op('settings',{...expected,...change,expected}),alice,now);
+   assert.throws(()=>save(updated),e=>e instanceof HomeError&&e.status===409);
+   for(const [key,value]of Object.entries(change))assert.deepEqual(updated[key],value);
+ }
+ const happy=applyOperation(home,op('mood',{mood:'想你'}),alice,now);
+ const saved=save(happy);
+ assert.equal(saved.intro,'每天见面');
+ assert.deepEqual(saved.moods,happy.moods);
+ assert.ok(!('expected' in saved));
+ // A legacy client or a full backup does not have an open settings form.
+ const legacy=applyOperation(saved,op('settings',{...expected,intro:'旧版'}),alice,now);
+ assert.equal(restoreState({...legacy,expected},alice,now).intro,'旧版');
+ for(const invalid of [null,{}, {...expected,names:['只有一个']},{...expected,start:null},{...expected,intro:undefined}]){
+   assert.throws(()=>applyOperation(home,op('settings',{...expected,expected:invalid}),alice,now),e=>e.status===400);
+ }
+});
+
+test('pet design checks hidden stages as well as names and built-in appearance',()=>{
+ const home=initialState(now);
+ const original={name:home.pet.name,petKind:home.pet.kind,color:home.pet.color,stages:null};
+ const stages=[{name:'团子',start:0,kind:'cat',shape:'baby',color:'#aabbcc',accessory:'bow'},
+   {name:'月亮',start:500,kind:'bunny',shape:'grown',color:'#112233',accessory:'star'}];
+ const edit=(state,expected,change={},member=alice)=>applyOperation(state,op('pet.settings',{...original,stages,...change,expected}),member,now);
+ for(const change of [{name:'小橘'},{petKind:'bunny'},{color:'sage'}]){
+   const legacy=edit(home,undefined,{stages:undefined,...change});
+   assert.throws(()=>edit(legacy,original,{},bob),e=>e.status===409);
+ }
+ const designed=edit(home,original);
+ assert.throws(()=>edit(designed,original,{},bob),e=>e.status===409);
+ const expected={...original,stages:stages.map(stage=>Object.fromEntries(Object.entries(stage).reverse()))};
+ for(const change of [{name:'星星'},{start:400},{kind:'cat'},{shape:'young'},{color:'#336699'},{accessory:'none'}]){
+   const changed=edit(designed,expected,{stages:[stages[0],{...stages[1],...change}]});
+   assert.throws(()=>edit(changed,expected,{name:'云朵'},bob),e=>e.status===409);
+   assert.deepEqual(changed.pet.stages[1],{...stages[1],...change});
+ }
+ const added=edit(designed,expected,{stages:[...stages,{...stages[1],start:700}]});
+ assert.throws(()=>edit(added,expected,{},bob),e=>e.status===409);
+ assert.throws(()=>edit(home,expected,{},bob),e=>e.status===409);
+ for(const invalid of [null,{}, {...original,color:null},{...original,stages:undefined},{...original,stages:[stages[0]]}]){
+   assert.throws(()=>edit(home,invalid),e=>e.status===400);
+ }
+});
+
+test('care, crossing a growth threshold and decorating during a design edit preserve live pet state',()=>{
+ let home=initialState(now);
+ home.pet.xp=195;
+ const expected={name:home.pet.name,petKind:home.pet.kind,color:home.pet.color,stages:null};
+ home=applyOperation(home,op('pet.care',{action:'feed'}),alice,now+1000);
+ home=applyOperation(home,op('room.decorate',{theme:'sage',items:['cushion']}),alice,now+2000);
+ const edited=applyOperation(home,op('pet.settings',{name:'月亮',petKind:'cat',color:'cream',expected}),bob,now+3000);
+ assert.equal(edited.pet.xp,205);
+ assert.deepEqual(edited.pet,{...home.pet,name:'月亮'});
+ assert.deepEqual(restoreState(edited,alice,now+4000).pet.careLog,home.pet.careLog);
+});
+
 test('two members keep separate moods and both contributions',()=>{
  let s=initialState(now);
  s=applyOperation(s,op('mood',{mood:'想你'}),alice,now);

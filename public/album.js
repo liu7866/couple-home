@@ -5,6 +5,7 @@
   const orderSelect = $('#album-order'), densityButton = $('#album-density');
   const densityKey = 'little-days-album-density';
   let order = 'newest', compact = false;
+  let batch = null;
   try { compact = localStorage.getItem(densityKey) === 'compact'; } catch {}
   function applyDensity() {
     $('#photo-list').dataset.density = compact ? 'compact' : 'normal';
@@ -41,6 +42,7 @@
     if (orderSelect) { orderSelect.value = order; orderSelect.disabled = false; }
   }
   function reset() {
+    batch?.dispose();
     clearFilters(); epoch++;
     config = null; checking = null; checkedAt = 0; checkedIndex = ''; pendingIds = null; organizing = false; preparing = false;
   }
@@ -67,6 +69,7 @@
     else renderTools();
   }
   function renderTools() {
+    if (batch && !batch.current()) batch.dispose();
     const counts = new Map(); let organized = 0;
     for (const photo of state.photos) if (photo.ai) {
       counts.set(photo.ai.category, (counts.get(photo.ai.category) || 0) + 1);
@@ -144,7 +147,188 @@
     });
     $('#active-form button[type="submit"]').textContent = '确认并开始整理';
   }
-  root.LittleDaysAlbum = { filter, renderTools, reset };
+  function openBatch() {
+    if (!needReady()) return;
+    const dialog = $('#modal');
+    if (dialog.open && !requestModalClose()) return;
+    batch?.dispose();
+    modal('把照片收藏进相册');
+    // FileList cannot represent a list edited with drag/drop and removal.
+    // Keep the pending count in FormData so closing an unsaved form warns.
+    form(
+      '<label class="batch-drop"><strong>选择照片或拖到这里</strong><span>可以多次添加，每次收藏最多 20 张，原图每张不超过 20 MB。</span>' +
+      '<input id="batch-files" type="file" accept="image/*" multiple></label>' +
+      '<input type="hidden" name="batchCount" value="0">' +
+      field('共用备注（可选）', 'caption', 'text', '', 'maxlength="80" placeholder="没有单独填写的照片会用这一句"') +
+      '<p class="batch-summary"></p><ul class="batch-list" aria-label="待收藏的照片"></ul>' +
+      '<progress id="upload-progress" max="100" value="0" aria-label="收藏进度" hidden></progress>' +
+      '<p class="form-help" id="upload-status" role="status"></p>', save);
+    const active = $('#active-form'), slot = me.slot, rows = [];
+    const drop = $('.batch-drop'), picker = $('#batch-files'), shared = active.elements.namedItem('caption');
+    const count = active.elements.namedItem('batchCount'), list = $('.batch-list'), summary = $('.batch-summary');
+    const progress = $('#upload-progress'), note = $('#upload-status'), submit = $('#active-form button[type="submit"]');
+    let busy = false, preparingPhotos = Promise.resolve();
+    batch = { current, dispose };
+    function current() {
+      return batch?.dispose === dispose && ready && me?.slot === slot && active.isConnected && dialog.open;
+    }
+    function release(row) {
+      if (row.url) URL.revokeObjectURL(row.url);
+      row.file = row.blob = row.url = null;
+      row.remove.onclick = null;
+      row.node.remove();
+    }
+    function dispose() {
+      if (batch?.dispose !== dispose) return;
+      batch = null;
+      dialog.removeEventListener('close', onClose);
+      rows.forEach(release); rows.length = 0;
+      picker.onchange = drop.ondrop = drop.ondragover = drop.ondragleave = null;
+      picker.value = shared.value = note.textContent = '';
+      count.value = '0';
+      if (active.isConnected) {
+        dialog.dataset.busy = '0';
+        if (dialog.open) close();
+      }
+    }
+    function onClose() {
+      // A previous dialog's queued close event may arrive after reopening.
+      if (!dialog.open || !active.isConnected) dispose();
+    }
+    dialog.addEventListener('close', onClose);
+    function status(row, state, message) {
+      row.node.dataset.status = state;
+      row.node.querySelector('.batch-state').textContent = message;
+    }
+    function update() {
+      const saved = rows.filter(row => row.saved).length, pending = rows.length - saved;
+      count.value = String(pending);
+      if (!pending && saved) shared.value = '';
+      summary.textContent = saved ? '已收藏 ' + saved + ' 张，待处理 ' + pending + ' 张' : '已选择 ' + rows.length + ' / 20 张，准备好后再收藏。';
+      picker.disabled = busy || rows.length === 20;
+      shared.disabled = busy;
+      for (const row of rows) row.caption.disabled = row.remove.disabled = busy || row.saved;
+      submit.textContent = busy ? '正在收藏…' : !pending && saved ? '刷新相册' :
+        rows.some(row => row.node.dataset.status === 'failed') ? '重试未完成的照片' : '收藏照片';
+    }
+    function lock(value) {
+      busy = value; dialog.dataset.busy = value ? '1' : '0'; update();
+    }
+    function changed() {
+      progress.hidden = true;
+      note.textContent = '';
+      active.querySelector('.form-error').hidden = true;
+    }
+    async function prepare(row) {
+      if (!current() || !rows.includes(row)) return;
+      try {
+        const jpeg = await compressPhoto(row.file);
+        if (!current() || !rows.includes(row)) return;
+        if (jpeg === row.file || jpeg?.type !== 'image/jpeg' || !(jpeg.size >= 3 && jpeg.size <= 4 * 1024 * 1024)) {
+          throw Error('无法生成有效的压缩照片。');
+        }
+        row.url = URL.createObjectURL(jpeg);
+        row.node.querySelector('img').src = row.url;
+        row.blob = jpeg;
+        status(row, 'waiting', '待收藏');
+      } catch {
+        if (current() && rows.includes(row)) status(row, 'failed', '无法读取，请移除后重新选择。');
+      } finally { row.file = null; }
+    }
+    function append(file) {
+      const node = document.createElement('li');
+      node.className = 'batch-photo';
+      node.innerHTML = '<img alt="" loading="lazy" decoding="async"><div class="batch-info"><span class="batch-name"></span>' +
+        '<input type="text" maxlength="80" placeholder="单独备注（可选）"><span class="batch-state"></span></div>' +
+        '<button type="button" class="batch-remove">移除</button>';
+      const row = { node, file, caption: node.querySelector('input'), remove: node.querySelector('button'), saved: false };
+      node.querySelector('.batch-name').textContent = file.name;
+      row.caption.setAttribute('aria-label', file.name + ' 的单独备注');
+      row.remove.setAttribute('aria-label', '移除 ' + file.name);
+      row.remove.onclick = () => {
+        if (!current() || busy || row.saved || !rows.includes(row)) return;
+        rows.splice(rows.indexOf(row), 1); release(row);
+        changed(); update();
+      };
+      rows.push(row); list.append(node); status(row, 'waiting', '正在准备预览…');
+      // Decode one original at a time. The preview and every retry use the
+      // very same compressed JPEG, never a raw file or a second encoding.
+      preparingPhotos = preparingPhotos.then(() => prepare(row));
+    }
+    function select(files) {
+      if (!current() || busy || !files?.length) return;
+      changed();
+      if (rows.length + files.length > 20) {
+        note.textContent = '一次最多收藏 20 张，本次选择未添加。请分批选择。'; return;
+      }
+      let invalid = 0;
+      for (const file of files) {
+        if (!file.type?.startsWith('image/') || !(file.size > 0 && file.size <= 20 * 1024 * 1024)) invalid++;
+        else append(file);
+      }
+      note.textContent = invalid ? '已跳过 ' + invalid + ' 个文件，请选择非空且不超过 20 MB 的图片。' : '';
+      update();
+    }
+    picker.onchange = () => { select(picker.files); picker.value = ''; };
+    drop.ondragover = event => { event.preventDefault(); if (!busy) drop.classList.add('is-dragging'); };
+    drop.ondragleave = () => drop.classList.remove('is-dragging');
+    drop.ondrop = event => {
+      event.preventDefault(); drop.classList.remove('is-dragging'); select(event.dataTransfer?.files);
+    };
+    update();
+
+    async function save() {
+      if (!current() || busy) return;
+      if (!rows.length) throw Error('请先选择照片。');
+      lock(true); note.textContent = '正在准备照片…';
+      try {
+        await preparingPhotos;
+        if (!current()) return;
+        if (rows.some(row => !row.saved && !row.blob)) {
+          note.textContent = ''; throw Error('请先移除无法读取的照片。');
+        }
+        progress.hidden = false;
+        let failed;
+        for (const [i, row] of rows.entries()) {
+          if (row.saved) continue;
+          const caption = row.caption.value.trim() || shared.value.trim();
+          const report = percent => {
+            if (!current() || !busy || row.saved) return;
+            progress.value = (i * 100 + percent) / rows.length;
+            if (percent === 0) note.textContent = '正在收藏第 ' + (i + 1) + ' / ' + rows.length + ' 张…';
+            status(row, 'uploading', '正在收藏 ' + percent + '%');
+          };
+          report(0);
+          try {
+            const result = await uploadPhoto(row.blob, caption, true, report);
+            if (!current()) return;
+            if (!result?.id) throw Error('尚未收到照片保存确认。');
+            row.saved = true; row.duplicate = !!result.existed; row.caption.value = caption;
+            row.blob = null; row.remove.hidden = true;
+            status(row, 'saved', row.duplicate ? '相册已有，已跳过' : '已收藏');
+            progress.value = (i + 1) * 100 / rows.length; update();
+          } catch (error) {
+            if (!current()) return;
+            failed = error; status(row, 'failed', '尚未确认保存，可重试。'); break;
+          }
+        }
+        const saved = rows.filter(row => row.saved).length;
+        note.textContent = '已处理 ' + saved + ' / ' + rows.length + ' 张。';
+        if (saved) { clearFilters(); albumLimit = Math.max(12, saved); }
+        try { await refreshNow(); }
+        catch { if (!failed && current()) throw Error('照片已收藏，暂时无法刷新相册。再次刷新不会重复上传。'); }
+        if (!current()) return;
+        if (failed) throw Error((failed.message || '没有保存成功。') + ' 重试时只会处理未完成的照片。');
+        const duplicates = rows.filter(row => row.duplicate).length;
+        dispose();
+        toast(duplicates ? '新增 ' + (saved - duplicates) + ' 张，已跳过 ' + duplicates + ' 张重复照片' : saved + ' 张回忆已收藏，可以继续添加 ♡');
+      } finally {
+        if (current()) lock(false);
+        else dispose();
+      }
+    }
+  }
+  root.LittleDaysAlbum = { filter, renderTools, reset, openBatch };
   applyDensity();
   if (densityButton) densityButton.onclick = () => {
     compact = !compact;

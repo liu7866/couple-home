@@ -174,8 +174,144 @@
     $('#active-form input[name="' + (story ? 'title' : 'text') + '"]').focus();
   }
 
-  function render() { for (const kind of Object.keys(views)) draw(kind); }
+  // Only traverse known, shared collections. Daily answers and sealed mail are
+  // outside the search corpus, including their titles, dates and result counts.
+  const sources = {
+    story: ['stories', '故事'], wish: ['wishes', '心愿'], letter: ['letters', '已开启的信'],
+    photo: ['photos', '照片'], calendar: ['calendar', '日历'],
+  };
+  const eventTypes = { meet: '相见', date: '约会', birthday: '生日', other: '日常' };
+  const batchSize = 12;
+  let finder = null;
+
+  function localDay(timestamp) {
+    const date = new Date(timestamp + 8 * 3600000);
+    return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
+  }
+
+  function describe(kind, row) {
+    switch (kind) {
+      case 'story': return [row.date, row.title, row.text];
+      case 'wish': return [localDay(row.createdAt), row.text, row.done ? '已完成' : '未完成'];
+      case 'letter': return [row.date, row.author, row.text];
+      case 'calendar': return [row.date, row.title, [eventTypes[row.type], row.note].filter(Boolean).join(' · ')];
+      case 'photo': {
+        const tags = [row.ai?.category, ...(row.ai?.tags || [])].filter(Boolean).join(' · ');
+        return [localDay(row.created_at), row.caption || '未填写备注的照片', [tags, row.ai?.description].filter(Boolean).join('\n')];
+      }
+    }
+  }
+
+  function findMemories(query, selected) {
+    const words = normalize(query).split(/\s+/).filter(Boolean);
+    const records = [], day = today();
+    for (const [kind, [key, label]] of Object.entries(sources)) {
+      if (selected && kind !== selected) continue;
+      for (const row of state[key] || []) {
+        if (kind === 'letter' && (row.locked || row.openDate > day)) continue;
+        const [date, title, text] = describe(kind, row);
+        if (words.length) {
+          const full = normalize([date, fmt(date), title, text].join(' '));
+          if (!words.every(word => full.includes(word))) continue;
+        }
+        records.push({ label, date, title, text, photo: kind === 'photo' ? row.id : '' });
+      }
+    }
+    return records.reverse().sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  function preview(value, limit) {
+    const chars = Array.from(value.replace(/\s+/g, ' '));
+    return esc(chars.length > limit ? chars.slice(0, limit).join('') + '…' : chars.join(''));
+  }
+
+  function memoryResult({ label, date, title, text, photo }) {
+    const image = photo ? ` data-memory-photo="${esc(photo)}"` : '';
+    const longTitle = Array.from(title).length > 36;
+    return `<details class="memory-result"${image}><summary>
+      <small>${label}${date ? ' · ' + esc(fmt(date)) : ''}</small>
+      <strong>${preview(title, 36)}</strong>${text ? '<span>' + preview(text, 64) + '</span>' : ''}
+      </summary><div class="memory-detail">${longTitle ? '<p>' + esc(title) + '</p>' : ''}${text ? '<p>' + esc(text) + '</p>' : ''}</div></details>`;
+  }
+
+  function dismissSearch() {
+    if (!finder) return;
+    const { query, results } = finder;
+    finder = null;
+    query.value = '';
+    if (!query.isConnected) return;
+    results.replaceChildren();
+    $('#modal-content').replaceChildren();
+    if ($('#modal').open) $('#modal').close();
+  }
+
+  function currentSearch(view) {
+    return view === finder && ready && view.slot === me?.slot && view.query.isConnected && $('#modal').open;
+  }
+
+  function showMatches(view) {
+    if (!currentSearch(view)) return;
+    const rows = findMemories(view.query.value, view.kind.value);
+    const shown = Math.min(rows.length, view.limit);
+    view.count.textContent = rows.length ? `已显示 ${shown} / ${rows.length} 条 · 展开查看详情` : '没有找到回忆，试试其他关键词或分类。';
+    renderContent('#memory-results', rows.slice(0, shown).map(memoryResult).join(''));
+    view.more.hidden = shown === rows.length;
+  }
+
+  function loadMemoryPhoto(event, view) {
+    const details = event.target, id = details.dataset.memoryPhoto;
+    if (!id || !details.open || !currentSearch(view)) return;
+    const photo = state.photos.find(row => row.id === id);
+    if (!photo) return showMatches(view);
+    const detail = details.querySelector('.memory-detail');
+    if (!detail.querySelector('img')) {
+      const image = document.createElement('img');
+      image.alt = photo.caption || '相册照片';
+      image.dataset.photoId = id;
+      image.src = photoSource(id);
+      detail.prepend(image);
+    }
+    loadPagesPhotos();
+  }
+
+  function search() {
+    if (!needReady() || $('#modal').open) return;
+    dismissSearch();
+    modal('查找回忆', `<div class="memory-search"><div class="memory-controls" role="search">
+      <input type="search" id="memory-query" aria-label="查找回忆" placeholder="输入关键词或日期，多个词用空格隔开" maxlength="100" autocomplete="off" spellcheck="false">
+      <select id="memory-kind" aria-label="回忆类型"><option value="">全部类型</option>
+        ${Object.entries(sources).map(([kind, [, label]]) => `<option value="${kind}">${label}</option>`).join('')}
+      </select></div>
+      <p class="memory-count" id="memory-count" role="status"></p>
+      <div class="memory-results" id="memory-results"></div>
+      <button type="button" class="outline" id="memory-more" hidden>查看更多</button></div>`);
+    const view = finder = {
+      query: $('#memory-query'), kind: $('#memory-kind'), count: $('#memory-count'),
+      results: $('#memory-results'), more: $('#memory-more'), limit: batchSize, slot: me?.slot,
+    };
+    const changed = () => { view.limit = batchSize; showMatches(view); };
+    view.query.oninput = event => { if (!event.isComposing) changed(); };
+    view.query.oncompositionend = changed;
+    view.kind.onchange = changed;
+    view.more.onclick = () => { view.limit += batchSize; showMatches(view); };
+    view.results.addEventListener('toggle', event => loadMemoryPhoto(event, view), true);
+    showMatches(view);
+    view.query.focus();
+  }
+
+  $('#modal').addEventListener('close', () => { if (!$('#modal').open) dismissSearch(); });
+  root.addEventListener?.('little-days-page-change', dismissSearch);
+  root.addEventListener?.('pagehide', dismissSearch);
+
+  function render() {
+    for (const kind of Object.keys(views)) draw(kind);
+    if (finder) {
+      if (currentSearch(finder)) showMatches(finder);
+      else dismissSearch();
+    }
+  }
   function reset() {
+    dismissSearch();
     for (const [kind, view] of Object.entries(views)) {
       clearFilters(kind);
       view.more.hidden = view.tools.hidden = true;
@@ -191,6 +327,6 @@
     draw(kind, id);
   }
   for (const [kind, config] of Object.entries(sections)) mount(kind, config);
-  root.LittleDaysJournal = { render, reset, reveal };
+  root.LittleDaysJournal = { render, reset, reveal, search };
   render();
 })(globalThis);
