@@ -26,6 +26,7 @@
         catch { toast('浏览器限制了本地存储，配色只在当前页面生效。'); }
       };
     });
+    root.LittleDaysPreferences?.settings(options);
     $('#settings-logout').onclick = () => {
       if (requestModalClose()) return logoutHome();
     };

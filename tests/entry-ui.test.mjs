@@ -62,7 +62,7 @@ test('the complete browser script set opens settings and pet design after authen
  // Evaluate the scripts together. Isolated handler tests stub shared functions and miss broken wiring.
  const nodes=new Map();
  function element(){
-  return {dataset:{},style:{},options:[],children:[],classList:{toggle(){},add(){},remove(){}},
+  return {dataset:{},style:{setProperty(){}},options:[],children:[],classList:{toggle(){},add(){},remove(){}},
    addEventListener(){},setAttribute(){},removeAttribute(){},before(){},remove(){},prepend(){},append(){},replaceChildren(){},focus(){},scrollIntoView(){},
    querySelector:get,querySelectorAll:()=>[],showModal(){this.open=true},close(){this.open=false}};
  }
@@ -71,7 +71,7 @@ test('the complete browser script set opens settings and pet design after authen
   if(!nodes.has(selector))nodes.set(selector,element());
   return nodes.get(selector);
  }
- const document={body:element(),querySelector:get,querySelectorAll:()=>[],createElement:element,getElementById:id=>get('#'+id),addEventListener(){}};
+ const document={documentElement:element(),body:element(),querySelector:get,querySelectorAll:()=>[],createElement:element,getElementById:id=>get('#'+id),addEventListener(){}};
  const context=vm.createContext({document,Event,location:{hash:''},setTimeout(){},clearTimeout(){},setInterval(){},scrollTo(){},dispatchEvent(){},addEventListener(){},
   FormData:class{*[Symbol.iterator](){}},LITTLE_DAYS_STANDALONE:true,AbortSignal,Headers,
   fetch:async path=>{
@@ -87,6 +87,7 @@ test('the complete browser script set opens settings and pet design after authen
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(get('#login-gate').hidden,true);
  get('#settings').onclick();assert.equal(get('#modal').open,true);
+ assert.equal(document.body.dataset.mode,'light');assert.equal(typeof get('#look-mode').onchange,'function');
  assert.match(get('#modal-title').textContent,/布置/);assert.match(get('#modal-content').innerHTML,/name1/);
  get('#close-modal').onclick();get('#pet-settings').onclick();
  assert.match(get('#modal-title').textContent,/设计宠物/);assert.match(get('#modal-content').innerHTML,/stageStart/);

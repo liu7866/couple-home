@@ -124,3 +124,17 @@ test('calendar removal asks first and sends the original details for a condition
  const {id,title,date,type,note} = meeting;
  assert.deepEqual(calls,[['calendar.remove',{id,expected:{title,date,type,note}}]]);
 });
+
+test('editing and removing a recurring birthday acts on its original leap date',async()=>{
+ const {state,calls,context,get}=fixture();
+ const row={...meeting,date:'2024-02-29',type:'birthday'};
+ state.calendar=[row];
+ context.renderSharedCalendar();
+ const {id,title,date,type,note}=row, expected={title,date,type,note};
+ get('[data-edit-event]').buttons[0].onclick();
+ assert.match(get('form').innerHTML,/2024-02-29/);
+ await get('form').submit(new Map(Object.entries(expected)));
+ assert.equal(context.calendarSelected,'2027-02-28');
+ await get('[data-remove-event]').buttons[0].onclick();
+ assert.deepEqual(calls,[['calendar.edit',{id,expected,...expected}],['calendar.remove',{id,expected}]]);
+});

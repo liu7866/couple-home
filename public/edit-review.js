@@ -4,19 +4,21 @@
   const labels = {
     name1:'成员一的名字', name2:'成员二的名字', start:'在一起的第一天', intro:'首页的一句话',
     name:'宠物名字', stages:'成长阶段和形象', title:'名称', text:'内容', date:'日期',
-    type:'日程类型', note:'备注', theme:'小窝配色', items:'小窝装饰',
+    type:'日程类型', note:'备注', theme:'小窝配色', items:'小窝装饰', layout:'家具位置',category:'自定义分类',star:'收藏状态',
     done:'完成状态', storyId:'关联故事', photoId:'关联照片',
   };
   const types = {meet:'相见', date:'约会', birthday:'生日', other:'日常'};
   const themes = {cream:'奶油色', rose:'蜜桃色', sage:'抹茶色'};
   const shapes = {baby:'幼小', young:'少年', grown:'成年'};
-  const accessories = {default:'阶段默认', none:'不佩戴', bow:'蝴蝶结', star:'小星星'};
+  const accessories = {default:'阶段默认', none:'不佩戴', bow:'蝴蝶结', star:'小星星', sweater:'莓果毛衣', sailor:'海风水手服', cape:'星夜披风'};
   function stageText(stage) {
     return [stage.name, stage.start+' 点', stage.kind==='cat'?'小猫':'小兔',
       shapes[stage.shape], stage.color, accessories[stage.accessory]].join(' · ');
   }
   function describe(key,value) {
     if (key==='stages') return value.map(stageText).join('\n');
+    if (key==='star') return value?'收藏':'未收藏';
+    if (key==='layout') return ROOM_DECOR.filter(([id])=>value[id]!=null).map(([id,name])=>name+' '+value[id]+'%').join('、')||'原始位置';
     if (key==='theme') return themes[value];
     if (key==='items') return ROOM_DECOR.filter(([id])=>value.includes(id)).map(([,name])=>name).join('、') || '无装饰';
     if (key==='type') return types[value];
@@ -35,7 +37,12 @@
         const {name,kind:petKind,color,stages}=state.pet;
         return {name,petKind,color,stages:stages?.map(row=>({...row}))??null};
       }
-      case 'room.decorate': return {theme:state.pet.room.theme,items:[...state.pet.room.items]};
+      case 'photo.organize': {
+        if (!state.photos.some(row=>row.id===id)) return;
+        const note=state.photoNotes?.find(row=>row.id===id);
+        return {category:note?.category||'',star:!!note?.star};
+      }
+      case 'room.decorate': return {theme:state.pet.room.theme,items:[...state.pet.room.items],layout:{...state.pet.room.layout}};
       case 'idea.done': {
         const row=state.dateIdeas.find(item=>item.id===id);
         return row && {done:row.done,storyId:row.storyId||'',photoId:row.photoId||''};
@@ -53,7 +60,7 @@
   function flat(kind,data) {
     if (kind==='settings') return {name1:data.names[0],name2:data.names[1],start:data.start,intro:data.intro};
     if (kind==='pet.settings') return {name:data.name,stages:LittleDaysPetView.stagesFor({...data,kind:data.petKind})};
-    if (kind==='room.decorate') return {theme:data.theme,items:[...data.items].sort()};
+    if (kind==='room.decorate') return {theme:data.theme,items:[...data.items].sort(),layout:data.layout||{}};
     if (kind==='idea.done') return {done:data.done??true,storyId:data.storyId||'',photoId:data.photoId||''};
     return data;
   }
@@ -63,6 +70,8 @@
       JSON.stringify(mine[key])!==JSON.stringify(saved[key])).map(key=>({key,mine:mine[key],saved:saved[key]}));
   }
   function apply(active,key,value) {
+    if (key==='layout') return LittleDaysPlay.reposition(value);
+    if (key==='star') {active.elements.namedItem('star').checked=value;return}
     if (key==='stages') return active.replaceStages(value);
     if (key==='items') {
       for (const input of active.querySelectorAll('[name="item"]')) {

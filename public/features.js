@@ -20,7 +20,12 @@ function renderTogether(){
 // Reflect the same yearly dates as the dashboard without storing duplicates
 // or counting them towards the 300 one-off appointments.
 function calendarEntries(month) {
- const rows = (state.calendar || []).filter(row => row.date.startsWith(month)).map(row => ({...row, annual:false}));
+ const rows = [];
+ for (const row of state.calendar || []) {
+  const birthday=row.type==='birthday';
+  const date=birthday?annualOccurrence(row.date,Number(month.slice(0,4))):row.date;
+  if (date.startsWith(month)) rows.push({...row,date,annual:false,...(birthday?{original:row.date}:{})});
+ }
  const anniversaries = [...(state.anniversaries || [])];
  if (state.start) anniversaries.push({ id:'start', title:'我们的恋爱纪念日', date:state.start });
  const year = Number(month.slice(0,4));
@@ -33,7 +38,7 @@ function calendarEntries(month) {
 
 function calendarEventRow(row) {
  const id = esc(row.id), title = esc(row.title);
- const kind = row.annual ? '每年 · 纪念日' : {meet:'相见',date:'约会',birthday:'生日',other:'日常'}[row.type];
+ const kind = row.annual ? '每年 · 纪念日' : {meet:'相见',date:'约会',birthday:'每年 · 生日',other:'日常'}[row.type];
  const actions = row.annual
   ? `<button type="button" class="text-button" data-calendar-annual="${id}" aria-label="修改纪念日「${title}」">修改</button>`
   : `<button type="button" class="text-button" data-edit-event="${id}" aria-label="编辑约定「${title}」">编辑</button>
@@ -90,7 +95,7 @@ function renderSharedCalendar() {
   if (id === 'start') editSettings();
   else LittleDaysDashboard.editDate(id);
  });
- const byId = new Map(selected.filter(row => !row.annual).map(row => [row.id, row]));
+ const byId = new Map(selected.filter(row => !row.annual).map(row => [row.id, row.original?{...row,date:row.original}:row]));
  document.querySelectorAll('[data-edit-event]').forEach(button => button.onclick = () => {
   calendarForm(byId.get(button.dataset.editEvent));
  });
@@ -142,7 +147,7 @@ function calendarForm(event) {
  if (!needReady()) return;
  const id = event?.id, expected = event && calendarSnapshot(event);
  const date = event?.date || calendarSelected || (calendarView === today().slice(0,7) ? today() : calendarView + '-01');
- const types = {meet:'下一次相见', date:'约会', birthday:'生日', other:'日常小约定'};
+ const types = {meet:'下一次相见', date:'约会', birthday:'生日（每年）', other:'日常小约定'};
  const options = Object.entries(types).map(([type, label]) =>
   `<option value="${type}" ${event?.type === type ? 'selected' : ''}>${label}</option>`).join('');
  modal(event ? '修改这次约定' : '把下一次期待，写进日历');
@@ -150,12 +155,13 @@ function calendarForm(event) {
   field('日期', 'date', 'date', date, 'required min="0001-01-01" max="9999-12-31"') +
   `<label class="form-field">这是什么日子？<select name="type">${options}</select></label>
    <label class="form-field">想补充的话<textarea name="note" maxlength="500">${esc(event?.note || '')}</textarea></label>
-   <p class="form-help">约定只记当日。每年都想庆祝的日子，可在日历下方添加纪念日。</p>`,
+   <p class="form-help">生日从填写的年份开始每年提醒。2 月 29 日遇到平年会提前到 2 月 28 日。其他约定只记当日。</p>`,
  async data => {
   const fields = Object.fromEntries(data);
   if (event) await mutate('calendar.edit', {id, expected, ...fields});
   else await mutate('calendar.add', {id:uid(), ...fields});
-  showCalendarDate(fields.date);
+  const occurrence=fields.type==='birthday'?annualOccurrence(fields.date,Number(calendarView.slice(0,4))):'';
+  showCalendarDate(occurrence||fields.date);
   close();
   toast(event ? '已更新两个人的约定 ♡' : '这一份期待，两个人都能看见 ♡');
  });
@@ -178,7 +184,13 @@ $('#add-calendar').onclick = () => calendarForm();
 $('#add-coupon').onclick=()=>{if(!needReady())return;modal('做一张，只送给你的小券');form(field('小券的名字','title','text','','required maxlength="40" placeholder="一个长长的拥抱券"')+'<label class="form-field">怎么兑现这份心意？<textarea name="note" maxlength="300" placeholder="等你愿意的时候，我们一起兑现。"></textarea></label><p class="form-help">送给另一位成员。对方领取后，由送出的人确认兑现；不涉及付费或金钱交易。</p>',async d=>{await mutate('coupon.add',{id:uid(),...Object.fromEntries(d)});close();toast('这份心意，已经送到小屋里 ♡')})};
 $('#edit-corner').onclick=()=>{if(!needReady())return;const c=state.corners?.[me.slot]||{};modal('让对方更懂我的小习惯');form('<p class="form-help">这个档案两个人都能看见，但只有你能编辑自己的那一份。</p>'+field('希望对方怎样叫我','nickname','text',c.nickname||state.names[me.slot-1],'required maxlength="30"')+field('喜欢的食物或口味','food','text',c.food||'','maxlength="200"')+field('忌口和希望被照顾的习惯','avoid','text',c.avoid||'','maxlength="200"')+'<label class="form-field">想收到的小惊喜<textarea name="surprise" maxlength="500">'+esc(c.surprise||'')+'</textarea></label>',async d=>{await mutate('corner.save',Object.fromEntries(d));close();toast('谢谢你，把这些小习惯告诉我 ♡')})};
 let roomPreview=null;
-function roomDecorations(room){return ROOM_DECOR.filter(x=>room.items.includes(x[0])).map(([id,name])=>`<div class="room-object decor-${id}" role="img" aria-label="${name}"><span></span></div>`).join('')}
+function roomDecorations(room) {
+ return ROOM_DECOR.filter(([id])=>room.items.includes(id)).map(([id,name])=>{
+  const x=room.layout?.[id];
+  const position=Number.isInteger(x)?' style="left:'+x+'%;right:auto;translate:-50% 0"':'';
+  return '<div class="room-object decor-'+id+'" role="img" aria-label="'+name+'"'+position+'><span></span></div>';
+ }).join('');
+}
 function renderPetRoom(room){
  const decor=roomDecorations(room),main=$('.pet-scene');main.dataset.theme=room.theme;renderContent('#main-room-decor',decor);
  const scene=$('#pet-room-scene');scene.className='pet-room-scene '+room.theme;scene.dataset.theme=room.theme;
@@ -188,13 +200,13 @@ function renderPetRoom(room){
 }
 $('#decorate-room').onclick=()=>{
  if(!needReady())return;const room=state.pet.room||{theme:'cream',items:['cushion']};
- const expected={theme:room.theme,items:[...room.items]};
+ const expected={theme:room.theme,items:[...room.items],layout:{...room.layout}};
  modal('慢慢布置，一个暖暖的小窝');
- form('<div id="decor-preview" class="pet-room-scene" aria-label="小屋实时预览"></div><label class="form-field">小窝的颜色<select name="theme">'+[['cream','奶油色的午后'],['rose','蜜桃色的晚霞'],['sage','抹茶色的清晨']].map(([value,name])=>`<option value="${value}" ${value===room.theme?'selected':''}>${name}</option>`).join('')+'</select></label><div class="decor-picker">'+ROOM_DECOR.map(([id,name,icon,xp])=>`<label><input name="item" value="${id}" type="checkbox" ${room.items.includes(id)?'checked':''} ${state.pet.xp<xp?'disabled':''}><span>${icon} ${name}<small>${state.pet.xp<xp?'成长值 '+xp+' 解锁':'已解锁'}</small></span></label>`).join('')+'</div><p class="form-help">勾选装饰和切换颜色会实时预览，保存后同步给对方。达到成长值门槛即可解锁，不扣成长值、不收费。</p>',async d=>{await mutate('room.decorate',{expected,theme:d.get('theme'),items:d.getAll('item')});close();toast('小窝又多了一点你们的温柔 ♡')});
- const preview=()=>{const data=new FormData($('#active-form'));roomPreview={theme:data.get('theme'),items:data.getAll('item')};renderPetRoom(roomPreview)};
- $('#active-form').addEventListener('change',preview);preview();$('#modal').addEventListener('close',()=>{roomPreview=null;renderPetRoom(state.pet.room||{theme:'cream',items:['cushion']})},{once:true});$('#active-form button[type="submit"]').textContent='保存小屋布置 ♡';
+ form('<div id="decor-preview" class="pet-room-scene" aria-label="小屋实时预览"></div><label class="form-field">小窝的颜色<select name="theme">'+[['cream','奶油色的午后'],['rose','蜜桃色的晚霞'],['sage','抹茶色的清晨']].map(([value,name])=>`<option value="${value}" ${value===room.theme?'selected':''}>${name}</option>`).join('')+'</select></label><div class="decor-picker">'+ROOM_DECOR.map(([id,name,icon,xp])=>`<label><input name="item" value="${id}" type="checkbox" ${room.items.includes(id)?'checked':''} ${state.pet.xp<xp?'disabled':''}><span>${icon} ${name}<small>${state.pet.xp<xp?'成长值 '+xp+' 解锁':'已解锁'}</small></span></label>`).join('')+'</div>'+LittleDaysPlay.sliders(room)+'<p class="form-help">勾选装饰和切换颜色会实时预览，保存后同步给对方。达到成长值门槛即可解锁，不扣成长值、不收费。</p>',async d=>{await mutate('room.decorate',{expected,theme:d.get('theme'),items:d.getAll('item'),layout:LittleDaysPlay.positions()});close();toast('小窝又多了一点你们的温柔 ♡')});
+ const preview=()=>{const data=new FormData($('#active-form'));roomPreview={theme:data.get('theme'),items:data.getAll('item'),layout:LittleDaysPlay.positions()};renderPetRoom(roomPreview)};
+ $('#active-form').addEventListener('change',preview);LittleDaysPlay.bind(preview);preview();$('#active-form').dataset.original=formSnapshot($('#active-form'));$('#modal').addEventListener('close',()=>{roomPreview=null;renderPetRoom(state.pet.room||{theme:'cream',items:['cushion']})},{once:true});$('#active-form button[type="submit"]').textContent='保存小屋布置 ♡';
 };
-function monthRecords(month){const inMonth=(at)=>Number.isFinite(at)&&new Date(at+8*3600e3).toISOString().startsWith(month);return {stories:state.stories.filter(s=>s.date.startsWith(month)),photos:state.photos.filter(p=>inMonth(p.created_at)),wishes:state.wishes.filter(w=>w.done&&inMonth(w.completedAt)),care:state.pet.careLog.filter(l=>inMonth(l.at)),daily:Object.entries(state.daily||{}).filter(([day,row])=>day.startsWith(month)&&row.revealed),dates:(state.calendar||[]).filter(e=>e.date.startsWith(month)),coupons:(state.coupons||[]).filter(c=>c.status==='redeemed'&&inMonth(c.redeemedAt))}}
+function monthRecords(month){const inMonth=(at)=>Number.isFinite(at)&&at>=0&&at<253402271999999&&new Date(at+8*3600e3).toISOString().startsWith(month);return {stories:state.stories.filter(s=>s.date.startsWith(month)),photos:state.photos.filter(p=>inMonth(p.created_at)),wishes:state.wishes.filter(w=>w.done&&inMonth(w.completedAt)),care:state.pet.careLog.filter(l=>inMonth(l.at)),daily:Object.entries(state.daily||{}).filter(([day,row])=>day.startsWith(month)&&row.revealed),dates:calendarEntries(month),coupons:(state.coupons||[]).filter(c=>c.status==='redeemed'&&inMonth(c.redeemedAt))}}
 
 function adjacentMonth(month, delta) {
  const day = new Date(month + '-01T00:00:00Z');
@@ -227,16 +239,38 @@ for (const [id, amount] of [['book-prev', -1], ['book-next', 1], ['book-now', 0]
  };
 }
 
-$('#preview-memory-book').onclick=()=>{if(!needReady())return;const month=$('#memory-month').value;if(!/^\d{4}-\d{2}$/.test(month)||month>today().slice(0,7)){toast('请选择已经开始的月份。');return}const data=structuredClone(monthRecords(month)),names=[...state.names];modal(month.replace('-',' 年 ')+' 月 · 我们的回忆册',`<div class="book-summary"><strong>${esc(names.join(' & '))}</strong><p>故事 ${data.stories.length} · 照片 ${data.photos.length} · 完成心愿 ${data.wishes.length}<br>已揭晓问答 ${data.daily.length} · 约定 ${data.dates.length} · 兑现小券 ${data.coupons.length} · 照顾记录 ${data.care.length}</p></div><div class="book-preview-photos">${data.photos.slice(0,6).map(p=>`<img data-photo-id="${esc(p.id)}" src="${photoSource(p.id)}" alt="${esc(p.caption)}">`).join('')}</div>${data.stories.slice(0,3).map(s=>`<article class="answer-note"><small>${esc(s.date)}</small><h4>${esc(s.title)}</h4><p>${esc(s.text)}</p></article>`).join('')}<p class="form-help">照片按上传月份整理；旧心愿未记录完成时间时不计入。照顾日记来自当前保留的最近 100 条。信件不收入纪念册，未揭晓的问答也不会收入。</p><button class="primary" id="download-memory-book">生成并下载离线纪念册 ↓</button><p id="book-progress" class="form-help" role="status"></p>`);$('#download-memory-book').onclick=()=>downloadMemoryBook(month,data,names);loadPagesPhotos()};
-async function downloadMemoryBook(month,data,names){const button=$('#download-memory-book'),note=$('#book-progress');button.disabled=true;$('#modal').dataset.busy='1';try{const photos=[];for(let i=0;i<data.photos.length;i++){note.textContent=`正在收藏照片 ${i+1} / ${data.photos.length}……`;const p=data.photos[i],res=await backendFetch('/api/photos/'+encodeURIComponent(p.id),{cache:'no-store',signal:AbortSignal.timeout(60000)});if(!res.ok||!(res.headers.get('content-type')||'').startsWith('image/'))throw new Error('有照片未能下载，本次没有生成纪念册。请重试。');photos.push({...p,data:await blobData(await res.blob())})}const section=(title,html)=>html?`<section><h2>${title}</h2>${html}</section>`:'';const html='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(month+' 我们的小日子')+'</title><style>body{margin:0;background:#fbf7ef;color:#634e43;font:16px/1.9 system-ui,sans-serif}main{max-width:850px;margin:auto;padding:50px 24px}header{text-align:center;padding:45px 0;border-bottom:1px solid #decfc1}h1,h2{font-family:Georgia,serif;font-weight:400}h1{font-size:40px}section{margin-top:45px}article,figure{break-inside:avoid;background:#fffdf8;padding:20px;border:1px solid #ebdfcf;border-radius:14px;margin:18px 0}p{white-space:pre-wrap}img{max-width:100%;max-height:580px;display:block;margin:auto;border-radius:8px}small,footer{color:#9a8372}button{padding:12px 20px;background:#886752;color:white;border:0;border-radius:8px;cursor:pointer}@media print{body{background:white}.print-help{display:none}main{padding:0}header{padding:20px 0}}@page{margin:16mm}</style><main><header><small>OUR LITTLE DAYS · MONTHLY MEMORIES</small><h1>'+esc(month.replace('-',' 年 ')+' 月')+'</h1><p>'+esc(names.join(' & '))+'</p><p>平凡的日子，因为有你，值得被好好收藏。</p></header><p class="print-help">这是一份离线纪念册，照片已包含在文件里。可使用浏览器菜单「打印 → 保存为 PDF」。</p>'+section('我们写下的故事',data.stories.map(s=>`<article><small>${esc(s.date)}</small><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></article>`).join(''))+section('想留住的画面',photos.map(p=>`<figure><img src="${p.data}" alt="${esc(p.caption)}"><figcaption>${esc(p.caption)}</figcaption></figure>`).join(''))+section('一起实现的小心愿',data.wishes.map(w=>`<article>✓ ${esc(w.text)}</article>`).join(''))+section('慢慢懂你的答案',data.daily.map(([day,row])=>`<article><small>${esc(day)}</small><h3>${esc(row.question)}</h3>${[1,2].map(k=>`<p>${esc(names[k-1])}：${esc(row.answers[k]?.text)}</p>`).join('')}</article>`).join(''))+section('约定与心意',data.dates.map(e=>`<article>${esc(e.date)} · ${esc(e.title)}<p>${esc(e.note)}</p></article>`).join('')+data.coupons.map(c=>`<article>已兑现：${esc(c.title)}<p>${esc(c.note)}</p></article>`).join(''))+section('一起照顾的小日子',data.care.map(l=>`<article>${esc(l.actor)}${esc(careWords[l.action]||'陪伴了它')}<br><small>${new Date(l.at).toLocaleString('zh-CN')}</small></article>`).join(''))+'<footer><p>照片按上传月份整理；照顾日记限当前保留的最近记录。未记录完成时间的旧心愿、未揭晓问答及信件未收入。</p><p>我们的小日子 · 下一段回忆，等我们一起写。</p></footer></main></html>';const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=`我们的小日子-${month}-月度回忆册.html`;a.className='outline';a.textContent='点击保存离线纪念册 ↓';note.after(a);a.click();$('#modal').addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});note.textContent='纪念册已生成。手机可点击上方链接保存，打开后可打印为 PDF。'}catch(e){note.textContent=e.message}finally{button.disabled=false;$('#modal').dataset.busy='0'}}
+$('#preview-memory-book').onclick=()=>{if(!needReady())return;const month=$('#memory-month').value;if(!/^\d{4}-\d{2}$/.test(month)||month>today().slice(0,7)){toast('请选择已经开始的月份。');return}const data=structuredClone(monthRecords(month)),names=[...state.names];modal(month.replace('-',' 年 ')+' 月 · 我们的回忆册',`<div class="book-summary"><strong>${esc(names.join(' & '))}</strong><p>故事 ${data.stories.length} · 照片 ${data.photos.length} · 完成心愿 ${data.wishes.length}<br>已揭晓问答 ${data.daily.length} · 约定 ${data.dates.length} · 兑现小券 ${data.coupons.length} · 照顾记录 ${data.care.length}</p></div><div class="book-preview-photos">${data.photos.slice(0,6).map(p=>`<img data-photo-id="${esc(p.id)}" src="${photoSource(p.id)}" alt="${esc(p.caption)}">`).join('')}</div>${data.stories.slice(0,3).map(s=>`<article class="answer-note"><small>${esc(s.date)}</small><h4>${esc(s.title)}</h4><p>${esc(s.text)}</p></article>`).join('')}<p class="form-help">照片按上传月份整理；旧心愿未记录完成时间时不计入。照顾日记来自当前保留的最近 100 条。信件不收入纪念册，未揭晓的问答也不会收入。</p><label class="draft-choice"><input type="checkbox" id="book-text-only">仅导出文字（照片过多时推荐）</label><button class="primary" id="download-memory-book">生成并下载离线纪念册 ↓</button><p id="book-progress" class="form-help" role="status"></p>`);$('#download-memory-book').onclick=()=>downloadMemoryBook(month,$('#book-text-only').checked?{...data,photos:[]}:data,names);loadPagesPhotos()};
+async function downloadMemoryBook(month,data,names,summary=''){
+ const generation=sessionGeneration;
+ const active=()=>ready&&generation===sessionGeneration&&$('#modal').open&&$('#download-memory-book')===button;
+ const annual=month.length===4;
+ const button=$('#download-memory-book'),note=$('#book-progress');button.disabled=true;$('#modal').dataset.busy='1';try{
+  const photos=[];let bytes=0;
+  const previous=$('#book-file');
+  if(previous){URL.revokeObjectURL(previous.href);previous.remove()}
+  for(let i=0;i<data.photos.length;i++){
+   if(!active())return;
+   note.textContent=`正在收藏照片 ${i+1} / ${data.photos.length}……`;const p=data.photos[i],res=await backendFetch('/api/photos/'+encodeURIComponent(p.id),{cache:'no-store',signal:AbortSignal.timeout(60000)});if(!res.ok||!/^image\/jpeg(?:;|$)/i.test(res.headers.get('content-type')||''))throw new Error('有照片未能下载，本次没有生成纪念册。请重试。');
+   const blob=await res.blob();
+   if(!active())return;
+   bytes+=blob.size;
+   if(!blob.size||bytes>48*1024*1024)throw new Error('照片为空或超过 48 MB，请选择更少照片或纯文字导出。');
+   const head=new Uint8Array(await blob.slice(0,3).arrayBuffer());
+   if(head[0]!==255||head[1]!==216||head[2]!==255)throw new Error('有照片无法读取，请检查后重试。');
+   if(!active())return;
+   photos.push({...p,data:await blobData(new Blob([blob],{type:'image/jpeg'}))});
+  }
+  if(!active())return;
+  const section=(title,html)=>html?`<section><h2>${title}</h2>${html}</section>`:'';const html='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(month+' 我们的小日子')+'</title><style>body{margin:0;background:#fbf7ef;color:#634e43;font:16px/1.9 system-ui,sans-serif;overflow-wrap:anywhere}main{max-width:850px;margin:auto;padding:50px 24px}header{text-align:center;padding:45px 0;border-bottom:1px solid #decfc1}h1,h2{font-family:Georgia,serif;font-weight:400}h1{font-size:40px}section{margin-top:45px}article,figure{break-inside:avoid;background:#fffdf8;padding:20px;border:1px solid #ebdfcf;border-radius:14px;margin:18px 0}p{white-space:pre-wrap}img{max-width:100%;max-height:580px;display:block;margin:auto;border-radius:8px}small,footer{color:#9a8372}button{padding:12px 20px;background:#886752;color:white;border:0;border-radius:8px;cursor:pointer}@media print{body{background:white}.print-help{display:none}main{padding:0}header{padding:20px 0}}@page{margin:16mm}</style><main><header><small>OUR LITTLE DAYS · '+(annual?'YEAR IN REVIEW':'MONTHLY MEMORIES')+'</small><h1>'+esc(annual?month+' 年':month.replace('-',' 年 ')+' 月')+'</h1><p>'+esc(names.join(' & '))+'</p><p>平凡的日子，因为有你，值得被好好收藏。</p></header><p class="print-help">这是一份私人离线纪念册。可使用浏览器菜单「打印 → 保存为 PDF」。</p>'+section('年度恋爱报告',summary?'<p>'+esc(summary)+'</p>':'')+section('我们写下的故事',data.stories.map(s=>`<article><small>${esc(s.date)}</small><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></article>`).join(''))+section('想留住的画面',photos.map(p=>`<figure><img src="${p.data}" alt="${esc(p.caption)}"><figcaption>${esc(p.caption)}</figcaption></figure>`).join(''))+section('一起实现的小心愿',data.wishes.map(w=>`<article>✓ ${esc(w.text)}</article>`).join(''))+section('慢慢懂你的答案',data.daily.map(([day,row])=>`<article><small>${esc(day)}</small><h3>${esc(row.question)}</h3>${[1,2].map(k=>`<p>${esc(names[k-1])}：${esc(row.answers[k]?.text)}</p>`).join('')}</article>`).join(''))+section('约定与心意',data.dates.map(e=>`<article>${esc(e.date)} · ${esc(e.title)}<p>${esc(e.note)}</p></article>`).join('')+data.coupons.map(c=>`<article>已兑现：${esc(c.title)}<p>${esc(c.note)}</p></article>`).join(''))+section('一起照顾的小日子',data.care.map(l=>`<article>${esc(l.actor)}${esc(careWords[l.action]||'陪伴了它')}<br><small>${new Date(l.at).toLocaleString('zh-CN')}</small></article>`).join(''))+'<footer><p>照片按上传月份整理；照顾日记限当前保留的最近记录。未记录完成时间的旧心愿、未揭晓问答及信件未收入。</p><p>我们的小日子 · 下一段回忆，等我们一起写。</p></footer></main></html>';if(!active())return;
+  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'})),a=document.createElement('a');a.href=url;a.id='book-file';a.download=`我们的小日子-${month}-${annual?'年度':'月度'}回忆册.html`;a.className='outline';a.textContent='点击保存离线纪念册 ↓';note.after(a);a.click();$('#modal').addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});note.textContent='纪念册已生成。手机可点击上方链接保存，打开后可打印为 PDF。'}catch(e){if(active())note.textContent=e.message}finally{if(active()){button.disabled=false;$('#modal').dataset.busy='0'}}}
 window.LITTLE_DAYS_FEATURES_READY=true;renderTogether();
 
 // Hash routes keep each room on its own page, including on static GitHub Pages.
 (function setupRoomPages(){
- const titles={home:'小屋首页',stories:'我们的故事',album:'回忆相册',pet:'一起养宠',wishes:'心愿清单',letters:'悄悄话',together:'双人日常',corners:'彼此的小档案',book:'月度回忆册'};
+ const titles={home:'小屋首页',stories:'我们的故事',album:'回忆相册',pet:'一起养宠',wishes:'心愿清单',letters:'悄悄话',together:'双人日常',corners:'彼此的小档案',book:'回忆册'};
  const main=document.querySelector('main');
  $('#room-picker').onchange=e=>{location.hash='/'+e.target.value};
- const roomNotes={home:'今天的心情与期待',stories:'收藏心动的瞬间',album:'留住一起看过的风景',pet:'陪小家伙待一会儿',wishes:'把下次一起写下来',letters:'说给最喜欢的人听',together:'问答、约会、日历与小券',corners:'记住彼此的小习惯',book:'把一个月好好珍藏'};
+ const roomNotes={home:'今天的心情与期待',stories:'收藏心动的瞬间',album:'留住一起看过的风景',pet:'陪小家伙待一会儿',wishes:'把下次一起写下来',letters:'说给最喜欢的人听',together:'问答、约会、日历与小券',corners:'记住彼此的小习惯',book:'年度恋爱报告与月度回忆'};
  $('#mobile-more').onclick=()=>{modal('小屋里的每个角落','<div class="room-menu">'+Object.entries(titles).map(([page,title])=>`<a href="#/${page}" ${page===current?'aria-current="page"':''}><strong>${title}</strong><small>${roomNotes[page]}</small></a>`).join('')+'</div>');$('#mobile-more').setAttribute('aria-expanded','true');$('#desktop-more').setAttribute('aria-expanded','true');document.querySelectorAll('.room-menu a').forEach(a=>a.onclick=event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey)close()})};
  $('#modal').addEventListener('close',()=>{for(const id of ['mobile-more','desktop-more'])$('#'+id).setAttribute('aria-expanded','false')});
  const bottom=document.querySelector('.bottom-grid');

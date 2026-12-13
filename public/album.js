@@ -21,13 +21,14 @@
     const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const rank = matches ? new Map(matches.map((match, i) => [match.id, i])) : null;
     const result = photos.filter(photo => {
+      if (root.LittleDaysPhotos && !root.LittleDaysPhotos.matches(photo.id)) return false;
       if (month && !new Date(photo.created_at + 8 * 3600000).toISOString().startsWith(month)) return false;
       if (category === 'unindexed') {
         if (photo.ai && !pendingIds?.has(photo.id)) return false;
       } else if (category && photo.ai?.category !== category) return false;
       if (rank) return rank.has(photo.id);
       if (!words.length) return true;
-      const text = [photo.caption, photo.ai?.description, ...(photo.ai?.tags || [])].join(' ').toLocaleLowerCase();
+      const text = [photo.caption, root.LittleDaysPhotos?.category(photo.id), photo.ai?.description, ...(photo.ai?.tags || [])].join(' ').toLocaleLowerCase();
       return words.every(word => text.includes(word));
     });
     if (rank) result.sort((a, b) => rank.get(a.id) - rank.get(b.id));
@@ -38,6 +39,7 @@
   function clearFilters() {
     searchVersion++; query = ''; category = ''; matches = null; searching = false; searchIndex = '';
     albumMonth = ''; order = 'newest';
+    root.LittleDaysPhotos?.clear();
     $('#album-query').value = ''; $('#album-category').value = ''; $('#album-month').value = '';
     if (orderSelect) { orderSelect.value = order; orderSelect.disabled = false; }
   }

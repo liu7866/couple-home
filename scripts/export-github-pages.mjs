@@ -1,6 +1,6 @@
 import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {mapUIAssets,uiAssets} from './ui-assets.mjs';
+import {mapUIAssets,uiAssets,pwaAssets} from './ui-assets.mjs';
 const output=resolve(process.argv[2]||'outputs/github-pages');
 const apiOrigin=process.env.API_ORIGIN;
 if(!apiOrigin)throw new Error('Set API_ORIGIN to your own HTTPS backend origin.');
@@ -13,7 +13,7 @@ html=html.replace('<head>',()=>`<head><script>window.LITTLE_DAYS_API_ORIGIN=${JS
 if(!html.includes('window.LITTLE_DAYS_API_ORIGIN=')||!html.includes(apiOrigin+'/signin-with-chatgpt'))throw new Error('GitHub Pages 后端地址未正确写入。');
 html=html.replace('首次入住？管理员先进入「双人设置」，为两位成员设置密码。','首次入住？管理员先设置密码。私人设备可选择记住登录。');
 await writeFile(resolve(output,'index.html'),html);
-for(const name of uiAssets)await copyFile(resolve('public',name),resolve(output,name));
+for(const name of [...uiAssets,...pwaAssets])await copyFile(resolve('public',name),resolve(output,name));
 await writeFile(resolve(output,'.nojekyll'),'');
 await writeFile(resolve(output,'README.md'),'# 我们的小日子 · GitHub Pages\n\n情侣小屋网页版：纪念日、恋爱时间线、相册、双人心情与共同照顾的电子宠物。\n\n这个仓库只保存可公开的前端代码。密码验证、照片与回忆存储由导出时指定的自己的后端提供。仓库不包含用户照片、留言、登录密码或数据库内容。\n\n首次使用：管理员在自己的后端设置两位成员的密码，之后在这里选择身份并输入相应密码。GitHub 版可在私人设备上选择记住登录 30 天。\n\nGitHub Pages 设置：Deploy from a branch → main → /(root)。\n');
-console.log(JSON.stringify({output,files:['index.html',...uiAssets,'.nojekyll','README.md']}));
+console.log(JSON.stringify({output,files:['index.html',...uiAssets,...pwaAssets,'.nojekyll','README.md']}));

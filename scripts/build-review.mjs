@@ -43,6 +43,7 @@ sources.set('app.js', app);
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:; form-action 'none'; base-uri 'none'";
 const banner = '<aside style="padding:12px 18px;background:#694b3e;color:#fff9ed;font-size:13px;display:flex;gap:10px 20px;justify-content:center;align-items:center;flex-wrap:wrap"><span>离线演示 · 记录和照片仅在本页暂存，刷新后清空</span><button id="review-person" onclick="switchReviewPerson()" style="color:inherit;border:1px solid #ffffff77;border-radius:20px;padding:7px 14px">当前演示：小月 · 切换身份</button></aside>';
 const template = (await readFile('app/home.html', 'utf8'))
+  .replace(/<link rel="(?:manifest|icon)"[^>]*>/g, '')
   .replace('<head>', () => '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">')
   .replace(/<a class="owner-login-link"[^>]*>.*?<\/a>/, '')
   .replace('正在连接云端', '正在加载演示')

@@ -53,7 +53,19 @@
       <path d="M${outer-9} -22l2-10m-6 7-1-5" stroke="${ink}" stroke-opacity=".45" stroke-width="2"/>`);
   }
 
+  function outfit(type,{head,height,body}) {
+    const clothes = {
+      sweater:'<title>莓果毛衣</title><path fill="#c45063" d="M-31 -11Q-56 10-39 42Q0 53 39 42Q56 10 31 -11Z"/><path fill="none" stroke="#ffd2bc" stroke-width="5" d="M-42 22l8 6 8-6 8 6 8-6 10 6 10-6 8 6 8-6 8 6 8-6M-36 38Q0 46 36 38"/>',
+      sailor:'<title>海风水手服</title><path fill="#fffcdf" d="M-29 -11Q-54 4-37 42Q0 49 37 42Q54 4 29 -11Z"/><path fill="#386088" d="M-36 -7L0 26 36 -7Z"/><path fill="#eb825e" d="M0 10L-10 35 0 31 10 35Z"/><circle fill="#ffd67a" cy="12" r="6"/>',
+      cape:'<title>星夜披风</title><path fill="#635682" d="M-33 -13Q-38 6-54 41Q-20 50 0 14Q20 50 54 41Q38 6 33 -13Z"/><path fill="#ffe183" d="M0-4L4 5 15 6 7 13 10 22 0 17-10 22-7 13-15 6-4 5Z"/>',
+    };
+    if (!Object.hasOwn(clothes,type)) return '';
+    const y=head+height-2;
+    return '<g class="pet-outfit" transform="translate(0 '+y+') scale('+body/47+' '+(201-y)/48+')" stroke-width="2">'+clothes[type]+'</g>';
+  }
+
   function collar(type,age) {
+    if(['sweater','sailor','cape'].includes(type))return '';
     if(type==='none')return '';
     if(type==='bow')return `
       <path fill="#c1576c" d="M0 2l-8 15-3-4-6 1 8-14ZM0 2l8 15 3-4 6 1-8-14Z"/>
@@ -126,6 +138,7 @@
           ${tail}
           <ellipse cy="${209-radius}" rx="${body}" ry="${radius}" fill="${fur}"/>
           <ellipse cy="${209-radius*.72}" rx="${body*.54}" ry="${radius*.68}" fill="${milk}" stroke="none"/>
+          ${outfit(choice.accessory,shape)}
           ${socks}
           <g transform="translate(0 ${head+height+1})">${collar(choice.accessory,age)}</g>
           <g transform="translate(0 ${head})">${ears(age,rabbit,fur,ink)}</g>

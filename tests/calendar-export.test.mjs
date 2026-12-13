@@ -146,3 +146,21 @@ test('a partner edit requires fresh approval and switching accounts invalidates 
   assert.equal(blocked, 2);
   assert.equal(ui.files.length, 0);
 });
+
+test('recurring birthdays keep their source, clamp leap days and add alarms only on request', async () => {
+  const birth={...event,id:'birthday1',type:'birthday',date:'2024-02-29'};
+  const ui=fixture({calendar:[birth,{...event,date:'2027-02-28'}]},'2027-02');
+  ui.open();
+  assert.doesNotMatch(await ui.save(),/VALARM/);
+  ui.open();
+  ui.$('#calendar-alarm').value='3';
+  const file=await ui.save();
+  assert.match(file,/UID:birthday-2027-birthday1/);
+  assert.match(file,/DTSTART;VALUE=DATE:20270228/);
+  assert.equal(file.match(/BEGIN:VALARM/g).length,1);
+  assert.match(file,/TRIGGER:-P3D/);
+  assert.doesNotMatch(file,/私密备注/);
+  assert.equal(ui.context.calendarEntries('2028-02')[0].date,'2028-02-29');
+  assert.equal(ui.context.calendarEntries('2023-02').length,0);
+  assert.equal(birth.date,'2024-02-29');
+});

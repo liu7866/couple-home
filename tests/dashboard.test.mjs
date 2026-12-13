@@ -103,11 +103,14 @@ test('monthly overview counts only included content and keeps private notes out 
   context.state.pet.careLog = [];
   context.state.daily = {'2026-12-03':{revealed:true}, '2026-12-12':{revealed:false}};
   context.renderContent = (id, html) => { get(id).innerHTML = html; };
+  context.state.calendar=[{type:'birthday',date:'2024-12-01',title:'秘密',note:'秘密'}];
+  vm.runInContext(features.slice(features.indexOf('function calendarEntries('),features.indexOf('function calendarEventRow(')),context);
   vm.runInContext(features.slice(features.indexOf('function monthRecords'),features.indexOf("$('#preview-memory-book').onclick")),context);
   get('#book-now').click();
   const result = get('#book-contents').innerHTML;
   assert.match(result,/照片 <b>1/);
   assert.match(result,/揭晓问答 <b>1/);
+  assert.match(result,/约定 <b>1/);
   assert.doesNotMatch(result,/秘密|信件|完成心愿/);
   assert.equal(get('#book-next').disabled, true);
   get('#book-prev').click();

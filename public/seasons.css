@@ -1,0 +1,74 @@
+/* A quiet paper surface, without remote fonts or background image requests. */
+body[data-font=sans]{--serif:system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+body[data-font=serif]{font-family:var(--serif)}
+body[data-font=round]{--serif:ui-rounded,"Yuanti SC","YouYuan",system-ui,sans-serif;font-family:var(--serif)}
+body[data-ground=dots]{background-image:radial-gradient(color-mix(in srgb,var(--rose) 22%,transparent) 1px,transparent 1.3px);background-size:18px 18px}
+body[data-ground=grid]{background-image:linear-gradient(90deg,var(--line) 1px,transparent 1px),linear-gradient(var(--line) 1px,transparent 1px);background-size:36px 36px}
+body[data-ground=sky]{background-image:radial-gradient(ellipse at 5% 8%,var(--tint),transparent 62%),radial-gradient(ellipse at 100% 85%,color-mix(in srgb,var(--sage) 18%,var(--paper)),transparent 60%);background-attachment:fixed}
+body[data-ground=custom]{background-color:color-mix(in srgb,var(--user-paper) 34%,var(--paper))}
+body[data-mode=dark]{
+  --paper:#1d1b20;--ink:#f7eee7;--card:#2c282f;--muted:#cfc1bf;--line:#544b54;
+  --sage:#a8ddc5;--rose:#ffb6be;--tint:#4a313e;--shadow:0 8px 28px #08050b26
+}
+body[data-mode=dark][data-palette=sage]{--rose:#9edfc3;--tint:#28453b;--paper:#151e1d;--card:#212e2a;--line:#435952;--muted:#bfd0c7}
+body[data-mode=dark][data-palette=plum]{--rose:#e7b9fc;--tint:#483551;--paper:#211a28;--card:#302639;--line:#5a4866;--muted:#d2c1dc}
+[data-mode=dark] :is(.primary,.inline-form button,.calendar-day.selected,.calendar-day.selected i,#toast){color:var(--paper)}
+[data-mode=dark] .batch-drop input::file-selector-button{color:var(--paper)}
+[data-mode=dark] :is(.studio-step,.studio-step:hover){background:var(--paper);color:var(--muted)}
+[data-mode=dark] .studio-step[aria-pressed=true]{background:var(--tint);color:var(--rose)}
+[data-mode=dark] :is(.studio-step b,.pet-stage-editor legend){color:var(--sage)}
+[data-mode=dark] :is(.form-error,.connection-banner,.migration-banner,.login-retry){color:var(--ink);border-color:var(--line);background:var(--tint)}
+[data-mode=dark] .postcard .brand{color:#453229}
+[data-mode=dark] .hero-art .lake{filter:brightness(.65) saturate(.8)}
+[data-mode=dark] :is(input,textarea)::placeholder{color:var(--muted);opacity:.9}
+.device-settings{width:100%;min-width:0;padding:6px 0 12px;border-bottom:1px dashed var(--line)}
+.looks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px}
+.looks label,.custom-album label{display:grid;gap:6px;font-size:14px;min-width:0}
+.looks input{padding:3px;width:100%;height:44px}
+.device-settings details,.furniture{margin-block:14px;font-size:14px}
+:is(.device-settings,.season-strip,.furniture) summary{cursor:pointer;color:var(--rose);padding-block:10px}
+.custom-album,.photo-actions,.annual-heading{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.custom-album{align-items:end;margin-bottom:12px}
+.custom-album small{align-self:center}
+.custom-album select{width:min(260px,100%)}
+.photo-actions{justify-content:center;margin-top:16px}
+.photo-item .photo-badge,.photo-badge,#album-stars[aria-pressed=true]{color:var(--rose);background:var(--tint);border-radius:16px;padding:5px 12px;font-size:14px}
+#album-stars[aria-pressed=true]{min-height:46px;padding-inline:18px}
+.photo-actions .photo-badge{width:100%;margin:0}
+.furniture label{display:grid;grid-template-columns:minmax(5em,auto) minmax(42px,1fr) 3em;align-items:center;gap:8px;font-size:13px}
+.furniture input[type=range]{accent-color:var(--rose);min-height:40px;padding:0}
+.furniture output{text-align:right;color:var(--sage)}
+#pet-match{margin-top:8px;width:100%}
+.match-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:20px auto;max-width:380px}
+.match-board button{border-radius:16px;aspect-ratio:4/5;font:700 24px var(--serif);padding:0;background:var(--tint);color:var(--rose);border:1px solid var(--line);box-shadow:inset 0 0 0 4px var(--card)}
+.match-board .flipped{background:var(--paper)}
+.match-board button:disabled{opacity:.65;border-color:var(--sage)}
+.season-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:12px;margin-top:16px}
+.season-strip button{display:grid;text-align:left;gap:3px;border-radius:16px;padding:15px 20px;background:var(--card);border:1px solid var(--line);min-width:0;width:100%}
+.season-strip button:hover{border-color:var(--rose)}
+.season-strip .memory-stub{background:linear-gradient(130deg,var(--tint),var(--card))}
+.season-strip small,.annual-heading label,#annual-report small,.custom-album small{color:var(--muted);font-size:13px}
+.season-strip strong{font:600 17px/1.5 var(--serif);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.season-strip .date-stub small{color:var(--sage)}
+#remembered figure{margin:18px 0}
+#remembered img{width:100%;max-height:60vh;object-fit:contain;border-radius:14px}
+#remembered figcaption{color:var(--muted);font-size:14px;text-align:center;margin-top:6px}
+#annual-panel{border-bottom:1px dashed var(--line);padding-bottom:28px;margin-bottom:28px}
+.annual-heading{justify-content:space-between;margin:4px 0 14px}
+.annual-heading h3{margin:0}
+.annual-heading select{width:auto}
+#annual-report .report-intro{font:600 clamp(18px,3vw,24px)/1.5 var(--serif);color:var(--rose)}
+.year-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:stretch;padding:14px 4px 8px;margin:18px 0;background:var(--paper);border-radius:18px}
+.year-bars button{display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;font-size:12px;min-width:0;padding:5px 0;min-height:110px;border-radius:10px}
+.year-bars button:hover:enabled{background:var(--tint)}
+.year-bars b{color:var(--sage);font-variant-numeric:tabular-nums}
+.year-bars i{width:55%;max-width:25px;border-radius:9px 9px 3px 3px;background:var(--rose)}
+.year-bars button:disabled i{background:var(--line)}
+#preview-year{margin-top:18px}
+.book-summary p{white-space:pre-line}
+@media(max-width:680px){
+ .year-bars{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .custom-album label,.custom-album select{width:100%}
+ .photo-actions button{flex:1;padding-inline:6px;font-size:14px}
+ .season-strip{grid-template-columns:1fr}
+}

@@ -1,11 +1,13 @@
 // Explicit allowlist shared by the exporters and the bundled Node server.
 // Files placed in public/ are never added to these builds automatically.
 export const uiAssets = [
-  'style.css', 'garden.css', 'pet-studio.css',
+  'style.css', 'garden.css', 'pet-studio.css', 'seasons.css',
   'pet-view.js', 'room-helpers.js', 'app.js', 'album.js', 'features.js',
   'journal.js', 'pet-studio.js', 'dashboard.js', 'calendar-export.js', 'edit-review.js',
+  'preferences.js', 'photo-tools.js', 'pet-play.js', 'seasons.js',
 ];
-export const standaloneAssets = [...uiAssets, 'entry.js', 'favicon.svg'];
+export const pwaAssets = ['manifest.webmanifest', 'sw.js', 'favicon.svg'];
+export const standaloneAssets = [...uiAssets, 'entry.js', ...pwaAssets];
 
 // Keep the template's load order and version strings. Fail the build if a
 // changed tag would leave a missing asset or an external request in a preview.

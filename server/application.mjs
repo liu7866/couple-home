@@ -23,7 +23,7 @@ const routes = new Map([['/api/home', home], ['/api/auth', auth], ['/api/passwor
 const staticFiles = new Map([['/', ['index.html', 'text/html; charset=utf-8']]]);
 for (const name of standaloneAssets) {
   const type = name.endsWith('.js') ? 'text/javascript; charset=utf-8'
-    : name.endsWith('.css') ? 'text/css; charset=utf-8' : 'image/svg+xml';
+    : name.endsWith('.css') ? 'text/css; charset=utf-8' : name.endsWith('.webmanifest') ? 'application/manifest+json' : 'image/svg+xml';
   staticFiles.set('/' + name, [name, type]);
 }
 const loopback = value => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(value);

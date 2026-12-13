@@ -81,11 +81,11 @@ test('multi-photo upload can reopen and add again; partial failure retains alrea
 
 test('all selected decorations render in the main room and cancel restores saved room',async()=>{
  const source=await readFile('public/features.js','utf8'),outputs={},main={dataset:{}},small={dataset:{},innerHTML:''};let closeListener,handler;
- const saved={theme:'cream',items:['cushion']},nodes={'#decorate-room':{},'.pet-scene':main,'#pet-room-scene':small,'#decor-preview':null,'#active-form':{addEventListener:(event,fn)=>handler=fn},'#modal':{addEventListener:(event,fn)=>closeListener=fn},'#active-form button[type="submit"]':{}};
- const roomContext=vm.createContext({state:{pet:{...pet,room:saved}},$:s=>nodes[s],ROOM_DECOR:['cushion','plant','rug','lamp','photo','stars'].map(id=>[id,id,'',0]),renderContent:(s,html)=>{outputs[s]=html;if(s==='#pet-room-scene')small.innerHTML=html},petArt:()=>'<svg/>',renderPet(){},needReady:()=>true,modal(){},form(){},FormData:class{get(){return 'sage'}getAll(){return ['plant','lamp']}}});
+ const saved={theme:'cream',items:['cushion']},nodes={'#decorate-room':{},'.pet-scene':main,'#pet-room-scene':small,'#decor-preview':null,'#active-form':{dataset:{},addEventListener:(event,fn)=>handler=fn},'#modal':{addEventListener:(event,fn)=>closeListener=fn},'#active-form button[type="submit"]':{}};
+ const roomContext=vm.createContext({formSnapshot:()=>'',LittleDaysPlay:{sliders(){return ''},positions(){return {lamp:72}},bind(){}},state:{pet:{...pet,room:saved}},$:s=>nodes[s],ROOM_DECOR:['cushion','plant','rug','lamp','photo','stars'].map(id=>[id,id,'',0]),renderContent:(s,html)=>{outputs[s]=html;if(s==='#pet-room-scene')small.innerHTML=html},petArt:()=>'<svg/>',renderPet(){},needReady:()=>true,modal(){},form(){},FormData:class{get(){return 'sage'}getAll(){return ['plant','lamp']}}});
  vm.runInContext(source.slice(source.indexOf('let roomPreview='),source.indexOf('function monthRecords')),roomContext);
  roomContext.renderPetRoom({theme:'rose',items:['cushion','plant','rug','lamp','photo','stars']});assert.equal(main.dataset.theme,'rose');for(const id of ['cushion','plant','rug','lamp','photo','stars'])assert.match(outputs['#main-room-decor'],new RegExp('decor-'+id));
- nodes['#decorate-room'].onclick();handler();assert.equal(main.dataset.theme,'sage');assert.ok(!outputs['#main-room-decor'].includes('decor-cushion'));closeListener();assert.equal(main.dataset.theme,'cream');assert.match(outputs['#main-room-decor'],/decor-cushion/);
+ nodes['#decorate-room'].onclick();handler();assert.match(outputs['#main-room-decor'],/left:72%/);assert.equal(main.dataset.theme,'sage');assert.ok(!outputs['#main-room-decor'].includes('decor-cushion'));closeListener();assert.equal(main.dataset.theme,'cream');assert.match(outputs['#main-room-decor'],/decor-cushion/);
 });
 
 test('removing the first stage resets the new first threshold and keeps the preview editable',async()=>{

@@ -181,6 +181,18 @@ test('standalone server works with no Cloudflare or ChatGPT identity', async t =
     partnerCookie=await login(2,'New789');
   });
 
+  await t.test('both members can organize a private photo with conflict detection and backup', async () => {
+    const expected={category:'',star:false};
+    const next={id:photoId,category:'旅行手记',star:true};
+    const saved=await change(partnerCookie,'photo.organize',{...next,expected});
+    assert.equal(saved.status,200,await saved.clone().text());
+    assert.deepEqual((await (await get('/api/home',ownerCookie)).json()).state.photoNotes,[next]);
+    assert.equal((await change(ownerCookie,'photo.organize',{...next,expected,star:false})).status,409);
+    assert.deepEqual((await (await get('/api/backup',ownerCookie)).json()).state.photoNotes,[next]);
+    assert.equal((await change(ownerCookie,'photo.organize',{...expected,id:photoId,expected:next})).status,200);
+    assert.deepEqual((await (await get('/api/home',partnerCookie)).json()).state.photoNotes,[]);
+  });
+
   await t.test('album accepts photos beyond 200, caps at 2000, and still permits idempotent retries', async () => {
     const row=app.db.raw.prepare('SELECT object_key,user_id FROM photos WHERE id=?').get(photoId);
     const insert=app.db.raw.prepare('INSERT INTO photos (id,object_key,caption,created_at,user_id) VALUES (?,?,?,?,?)');
@@ -224,6 +236,8 @@ test('standalone server works with no Cloudflare or ChatGPT identity', async t =
     const first = await uploadSharedPhoto(caption, ownerCookie);
     assert.equal(first.status, 200);
     const { id } = await first.json();
+    const label={id,category:'旧相册',star:true,expected:{category:'',star:false}};
+    assert.equal((await change(ownerCookie,'photo.organize',label)).status,200);
     const bucket = app.env.BUCKET, remove = bucket.delete;
     let replacement;
     try {
@@ -236,6 +250,7 @@ test('standalone server works with no Cloudflare or ChatGPT identity', async t =
       assert.equal(deleted.status, 200);
       assert.equal(replacement.status, 200);
       assert.equal((await replacement.json()).id, id);
+      assert.ok(!(await (await get('/api/home',partnerCookie)).json()).state.photoNotes.some(note=>note.id===id));
       const image = await get('/api/photos/' + id, partnerCookie);
       assert.equal(image.status, 200);
       assert.deepEqual(Buffer.from(await image.arrayBuffer()), jpeg);

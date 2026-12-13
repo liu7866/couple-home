@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import vm from 'node:vm';
-import { mapUIAssets, standaloneAssets, uiAssets } from '../scripts/ui-assets.mjs';
+import { mapUIAssets, standaloneAssets, pwaAssets, uiAssets } from '../scripts/ui-assets.mjs';
 
 const template = await readFile('app/home.html', 'utf8');
 const assetLinks = html => Array.from(html.matchAll(/(?:src|href)="(\.?\/[^"?]+\.(?:css|js)(?:\?[^"]*)?)"/g), match => match[1]);
@@ -44,12 +44,12 @@ test('standalone serves each versioned script and style from the build, keeping 
     assert.ok(links.includes('/entry.js') && links.indexOf('/entry.js') < links.findIndex(path => path.startsWith('/app.js')));
     assert.match(html, /window\.LITTLE_DAYS_STANDALONE=true/);
     assert.doesNotMatch(html, /signin-with-chatgpt/);
-    assert.deepEqual([...links, '/favicon.svg'].map(path => path.split('?')[0].slice(1)).sort(), [...standaloneAssets].sort());
-    for (const path of [...links, '/favicon.svg']) {
+    assert.deepEqual([...links, ...pwaAssets.map(name=>'/'+name)].map(path => path.split('?')[0].slice(1)).sort(), [...standaloneAssets].sort());
+    for (const path of [...links, ...pwaAssets.map(name=>'/'+name)]) {
       const name = path.split('?')[0].slice(1);
       const response = await request(path);
       assert.equal(response.status, 200, path);
-      const mime = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'text/javascript' : 'image/svg+xml';
+      const mime = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'text/javascript' : name.endsWith('.webmanifest') ? 'application/manifest+json' : 'image/svg+xml';
       assert.equal(response.headers.get('content-type').split(';')[0], mime);
       assert.ok(Buffer.from(await response.arrayBuffer()).equals(await readFile(join('public', name))), name);
     }
@@ -68,13 +68,13 @@ test('Pages requires an explicit HTTPS origin and keeps assets relative to the p
   assert.deepEqual(await readdir(output), []);
   const result = runExport('export-github-pages.mjs', output, origin);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual((await readdir(output)).sort(), ['index.html', '.nojekyll', 'README.md', ...uiAssets].sort());
+  assert.deepEqual((await readdir(output)).sort(), ['index.html', '.nojekyll', 'README.md', ...uiAssets, ...pwaAssets].sort());
   const html = await readFile(join(output, 'index.html'), 'utf8');
   assert.deepEqual(assetLinks(html), assetLinks(template).map(path => '.' + path));
   assert.ok(html.includes('window.LITTLE_DAYS_API_ORIGIN="' + origin + '"'));
   assert.ok(html.indexOf('window.LITTLE_DAYS_API_ORIGIN') < html.indexOf('<script src='));
   assert.ok(html.includes('href="' + origin + '/signin-with-chatgpt?return_to=%2F"'));
-  for (const name of uiAssets) assert.ok((await readFile(join(output, name))).equals(await readFile(join('public', name))), name);
+  for (const name of [...uiAssets,...pwaAssets]) assert.ok((await readFile(join(output, name))).equals(await readFile(join('public', name))), name);
 });
 
 test('offline preview embeds every script and style and handles images entirely in page memory', async t => {
@@ -85,6 +85,7 @@ test('offline preview embeds every script and style and handles images entirely 
   assert.ok(html === await readFile(join(output, 'couple-home-next-preview.html'), 'utf8'));
   assert.match(html, /Content-Security-Policy" content="default-src 'none';[^"]*img-src data: blob:; connect-src data: blob:;/);
   assert.doesNotMatch(html, /<script\s+src=|<link rel="stylesheet"|XMLHttpRequest|localStorage|\/sign(?:in|out)-with-chatgpt/);
+  assert.doesNotMatch(html,/<link rel="(?:manifest|icon)"/);
   assert.match(html, /const uploadPhoto = reviewUploadPhoto/);
   assert.match(html, /const backendFetch = reviewFetch, photoSource = reviewPhotoSource/);
   const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), match => match[1]);

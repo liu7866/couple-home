@@ -115,6 +115,7 @@ function resetRoomView() {
  globalThis.LittleDaysJournal?.reset();
  globalThis.LittleDaysAlbum?.reset();
  globalThis.LittleDaysDashboard?.clearCover();
+ globalThis.LittleDaysSeasons?.reset();
  if(globalThis.LITTLE_DAYS_FEATURES_READY){
   calendarView=today().slice(0,7);
   calendarSelected='';
@@ -269,11 +270,12 @@ function renderAlbum(){
  const months=[...new Set(state.photos.filter(p=>Number.isFinite(p.created_at)).map(p=>new Date(p.created_at+8*3600e3).toISOString().slice(0,7)))].sort().reverse();
  if(albumMonth&&!months.includes(albumMonth)){albumMonth='';albumLimit=12}
  renderContent('#album-month','<option value="">全部回忆</option>'+months.map(month=>`<option value="${month}">${month.replace('-',' 年 ')} 月</option>`).join(''));$('#album-month').value=albumMonth;
+ globalThis.LittleDaysPhotos?.update();
  const photos=albumPhotos(),shown=photos.slice(0,albumLimit);
  $('#album-count').textContent=photos.length?`${Math.min(albumLimit,photos.length)} / ${photos.length} 张回忆`:state.photos.length?'没有符合当前搜索或筛选的照片':'等你收藏第一张回忆';$('#album-count').textContent+=' · 可收藏 2,000 张';
  $('#album-more').hidden=shown.length>=photos.length;
  if(typeof LittleDaysAlbum!=='undefined')LittleDaysAlbum.renderTools();
- renderContent('#photo-list','<article class="photo-item album-add-tile"><button type="button" class="photo-empty" data-upload aria-label="继续添加照片"><span>＋</span><small>继续添加照片 · 可多选</small></button><p>让回忆慢慢装满这里</p></article>'+shown.map(p=>`<article class="photo-item has-photo"><button type="button" class="photo-open" data-view-photo="${esc(p.id)}" aria-label="查看大图：${esc(p.caption||'我们的回忆')}"><img data-photo-id="${esc(p.id)}" src="${photoSource(p.id)}" alt="${esc(p.caption||'我们的回忆')}" loading="lazy" decoding="async"></button><p>${esc(p.caption||'和你在一起的某一天。')}</p>${p.ai?`<p class="album-tags">${esc(p.ai.category)} · ${p.ai.tags.slice(0,3).map(esc).join(' · ')}</p>`:''}<button class="remove" data-remove-photo="${esc(p.id)}" aria-label="删除照片">移除</button></article>`).join(''));
+ renderContent('#photo-list','<article class="photo-item album-add-tile"><button type="button" class="photo-empty" data-upload aria-label="继续添加照片"><span>＋</span><small>继续添加照片 · 可多选</small></button><p>让回忆慢慢装满这里</p></article>'+shown.map(p=>`<article class="photo-item has-photo"><button type="button" class="photo-open" data-view-photo="${esc(p.id)}" aria-label="查看大图：${esc(p.caption||'我们的回忆')}"><img data-photo-id="${esc(p.id)}" src="${photoSource(p.id)}" alt="${esc(p.caption||'我们的回忆')}" loading="lazy" decoding="async"></button><p>${esc(p.caption||'和你在一起的某一天。')}</p>${globalThis.LittleDaysPhotos?.badge(p.id)||''}${p.ai?`<p class="album-tags">${esc(p.ai.category)} · ${p.ai.tags.slice(0,3).map(esc).join(' · ')}</p>`:''}<button class="remove" data-remove-photo="${esc(p.id)}" aria-label="删除照片">移除</button></article>`).join(''));
 }
 $('#album-month').onchange=e=>{albumMonth=e.target.value;albumLimit=12;renderAlbum();loadPagesPhotos()};
 $('#album-more').onclick=()=>{albumLimit+=12;renderAlbum();loadPagesPhotos()};
@@ -285,7 +287,7 @@ function viewPhoto(id){
   if(!photos.length){close();return}
   const current=photos.findIndex(row=>row.id===target);
   index=current<0?Math.min(index,photos.length-1):current;
-  const p=photos[index];modal('这一刻，想和你再看一遍',`<div class="photo-viewer"><img data-photo-id="${esc(p.id)}" src="${photoSource(p.id)}" alt="${esc(p.caption||'我们的回忆')}"><p>${esc(p.caption||'和你在一起的某一天。')}</p>${p.ai?`<p class="photo-ai-description">AI 描述：${esc(p.ai.description)}</p>`:''}<div class="photo-viewer-nav"><button type="button" class="outline" id="photo-previous" ${index===0?'disabled':''}>← 上一张</button><span>${index+1} / ${photos.length}</span><button type="button" class="outline" id="photo-next" ${index===photos.length-1?'disabled':''}>下一张 →</button></div><div class="photo-viewer-actions"><button id="use-cover" class="outline" type="button">设为我的小屋封面</button><small>仅限本浏览器 · 登录后可见</small></div></div>`);$('#use-cover').onclick=()=>LittleDaysDashboard.chooseCover(p.id);$('#photo-previous').onclick=()=>{if(index>0){index--;draw()}};$('#photo-next').onclick=()=>{if(index<photos.length-1){index++;draw()}};globalThis.LittleDaysDashboard?.bindSwipe();loadPagesPhotos()};
+  const p=photos[index];modal('这一刻，想和你再看一遍',`<div class="photo-viewer"><img data-photo-id="${esc(p.id)}" src="${photoSource(p.id)}" alt="${esc(p.caption||'我们的回忆')}"><p>${esc(p.caption||'和你在一起的某一天。')}</p>${p.ai?`<p class="photo-ai-description">AI 描述：${esc(p.ai.description)}</p>`:''}<div class="photo-viewer-nav"><button type="button" class="outline" id="photo-previous" ${index===0?'disabled':''}>← 上一张</button><span>${index+1} / ${photos.length}</span><button type="button" class="outline" id="photo-next" ${index===photos.length-1?'disabled':''}>下一张 →</button></div><div class="photo-viewer-actions"><button id="use-cover" class="outline" type="button">设为我的小屋封面</button><small>仅限本浏览器 · 登录后可见</small></div></div>`);$('#use-cover').onclick=()=>LittleDaysDashboard.chooseCover(p.id);$('#photo-previous').onclick=()=>{if(index>0){index--;draw()}};$('#photo-next').onclick=()=>{if(index<photos.length-1){index++;draw()}};globalThis.LittleDaysPhotos?.attach(p.id);globalThis.LittleDaysDashboard?.bindSwipe();loadPagesPhotos()};
  draw();const keyboard=e=>{if(!$('#modal').open||!$('#photo-next'))return;if(e.key==='ArrowLeft'&&index>0){e.preventDefault();index--;draw()}if(e.key==='ArrowRight'&&index<photos.length-1){e.preventDefault();index++;draw()}};$('#modal').addEventListener('keydown',keyboard);$('#modal').addEventListener('close',()=>$('#modal').removeEventListener('keydown',keyboard),{once:true});
 }
 function attachDraft(activeForm,kind){
@@ -310,6 +312,7 @@ function render(){
  const moods=state.moods[today()]||{},mine=moods[me?.slot],other=moods[me?.slot===1?2:1];document.querySelectorAll('[data-mood]').forEach(b=>{b.classList.toggle('selected',b.dataset.mood===mine);b.setAttribute('aria-pressed',String(b.dataset.mood===mine))});$('#mood-note').textContent=mine?`我的心情：${mine} · 已同步 ♡`:'今天，还没有留下你的心情。';$('#partner-mood').textContent=other?`${state.names[me?.slot===1?1:0]}今天：${other}`:'也给对方，留一点表达的空间。';
  globalThis.LittleDaysJournal?.render();
  globalThis.LittleDaysDashboard?.render();
+ globalThis.LittleDaysSeasons?.render();
  renderAlbum();
  renderMemberStatus();
  renderPet();loadPagesPhotos();renderBackupReminder();checkMigration();if(typeof renderTogether==='function'&&window.LITTLE_DAYS_FEATURES_READY)renderTogether();
@@ -335,7 +338,7 @@ const careWords={feed:'给了它一份小零食',play:'陪它玩了一会儿',pe
 $('#pet-settings').onclick=()=>{
  if(!needReady())return;modal('一起设计宠物与成长阶段');
  const option=(v,label,current)=>`<option value="${v}" ${v===current?'selected':''}>${label}</option>`;
- const row=(s,i)=>`<fieldset class="pet-stage-editor" data-stage-row><legend>成长阶段 ${i+1}</legend><div class="pet-stage-preview" aria-label="阶段外观预览"></div>${field('阶段名称','stageName','text',s.name,'required maxlength="12"')}${field('从多少成长值开始','stageStart','number',s.start,'required min="0" max="100000000" step="1"')}<label class="form-field">动物<select name="stageKind">${option('cat','小猫',s.kind)}${option('bunny','小兔',s.kind)}</select></label><label class="form-field">体型<select name="stageShape">${option('baby','幼小',s.shape)}${option('young','少年',s.shape)}${option('grown','成年',s.shape)}</select></label><label class="form-field">毛色<input name="stageColor" type="color" value="${esc(s.color)}"></label><label class="form-field">装饰<select name="stageAccessory">${option('default','阶段默认',s.accessory)}${option('none','不佩戴',s.accessory)}${option('bow','蝴蝶结',s.accessory)}${option('star','小星星',s.accessory)}</select></label><button type="button" class="outline" data-remove-stage>移除此阶段</button></fieldset>`;
+ const row=(s,i)=>`<fieldset class="pet-stage-editor" data-stage-row><legend>成长阶段 ${i+1}</legend><div class="pet-stage-preview" aria-label="阶段外观预览"></div>${field('阶段名称','stageName','text',s.name,'required maxlength="12"')}${field('从多少成长值开始','stageStart','number',s.start,'required min="0" max="100000000" step="1"')}<label class="form-field">动物<select name="stageKind">${option('cat','小猫',s.kind)}${option('bunny','小兔',s.kind)}</select></label><label class="form-field">体型<select name="stageShape">${option('baby','幼小',s.shape)}${option('young','少年',s.shape)}${option('grown','成年',s.shape)}</select></label><label class="form-field">毛色<input name="stageColor" type="color" value="${esc(s.color)}"></label><label class="form-field">装扮与服装<select name="stageAccessory">${option('default','阶段默认',s.accessory)}${option('none','不佩戴',s.accessory)}${option('bow','蝴蝶结',s.accessory)}${option('star','小星星',s.accessory)}${option('sweater','莓果毛衣',s.accessory)}${option('sailor','海风水手服',s.accessory)}${option('cape','星夜披风',s.accessory)}</select></label><button type="button" class="outline" data-remove-stage>移除此阶段</button></fieldset>`;
  const initial=LittleDaysPetView.stagesFor(state.pet);
  const expected={name:state.pet.name,petKind:state.pet.kind,color:state.pet.color,stages:state.pet.stages?.map(stage=>({...stage}))??null};
  form(field('宠物名字','name','text',state.pet.name,'required maxlength="12"')+'<p class="form-help">两人共享 2 至 5 个阶段，成长值从 0 依次增加。修改会保留成长和日记。若对方已改动设计，保存时会提醒你。</p><div id="pet-stage-list">'+initial.map(row).join('')+'</div><button type="button" class="outline" id="add-pet-stage">添加成长阶段</button>',async d=>{
@@ -567,6 +570,13 @@ let legacy=null;try{legacy=JSON.parse(localStorage.getItem(OLD_KEY)||'null')}cat
 function checkMigration(){let dismissed=false;try{dismissed=!!localStorage.getItem('little-days-migrated')}catch{}$('#migration-banner').hidden=!(ready&&legacy&&!dismissed&&(legacy.start||legacy.stories?.length||legacy.photos?.length||legacy.letters?.length||legacy.wishes?.length))}
 function importConfirm(data,isLegacy=false){
  if(![1,2].includes(data?.v)||!Array.isArray(data.names)||!Array.isArray(data.photos)||data.photos.length>2000||!['stories','wishes','letters','anniversaries'].every(k=>Array.isArray(data[k]))){toast('备份内容不完整，请选择有效文件。');return}
+ if(data.photoNotes!==undefined){
+  const ids=new Set(data.photos.map(photo=>photo?.id));
+  if(!Array.isArray(data.photoNotes)||data.photoNotes.length>2000||data.photoNotes.some(row=>
+    !row||!ids.has(row.id)||typeof row.category!=='string'||row.category.length>24||/[\u0000-\u001f]/.test(row.category)||typeof row.star!=='boolean')){
+   toast('照片分类或收藏信息不完整，尚未导入任何内容。');return;
+  }
+ }
  const meta=data.backup;
  const readable=data.note!==undefined||data.dailyPrompt!==undefined||data.letters.some(l=>l?.locked!==undefined)||
   Object.values(data.daily||{}).some(row=>row?.answeredSlots!==undefined||row?.revealed!==undefined);
@@ -587,7 +597,7 @@ function importConfirm(data,isLegacy=false){
  $('#cancel-import').onclick=close;$('#confirm-import').onclick=async()=>{const btn=$('#confirm-import'),note=$('#restore-progress'),restore=canRestore&&$('#restore-mode')?.value==='restore';if(restore&&$('#restore-confirm').value!=='恢复小屋'){note.textContent='请先输入“恢复小屋”确认。';return}btn.disabled=true;$('#modal').dataset.busy='1';try{
  note.textContent='正在校验备份与照片……';for(const p of data.photos){if(!p||typeof p!=='object')throw new Error('备份中的照片记录无效，尚未开始恢复。');if(p.created_at!==undefined&&(!Number.isSafeInteger(p.created_at)||p.created_at<=0||p.created_at>Date.now()))throw new Error('备份中的照片日期无效，尚未开始恢复。');if(typeof p.data!=='string'||!/^data:image\/jpeg(?:;[^,;]+)*;base64,[A-Za-z0-9+/=]+$/i.test(p.data))throw new Error('备份中有照片数据缺失，尚未开始恢复。');const blob=await(await fetch(p.data)).blob();if(!blob.size||blob.size>4*1024*1024)throw new Error('备份中有照片格式或大小不正确，尚未开始恢复。');const head=new Uint8Array(await blob.slice(0,3).arrayBuffer());if(head.length<3||head[0]!==255||head[1]!==216||head[2]!==255)throw new Error('备份中有照片格式不正确，尚未开始恢复。');const checksum=checks?.[p.id];if(checksum){const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');if(actual!==checksum)throw new Error('照片校验失败，文件可能已损坏。尚未开始恢复。')}}
  if(restore&&revision!==previewRevision)throw new Error('预览后小屋已更新，请重新选择备份并预览。');
- const photoIds=new Map();for(let i=0;i<data.photos.length;i++){const p=data.photos[i];note.textContent=`正在合并照片 ${i+1} / ${data.photos.length}……`;if(!state.photos.some(x=>x.id===p.id)){const blob=await(await fetch(p.data)).blob();const result=await uploadPhoto(new Blob([blob],{type:'image/jpeg'}),p.caption||'',true,()=>{},p.created_at);photoIds.set(p.id,result.id)}else photoIds.set(p.id,p.id)}const importedData={...data,dateIdeas:data.dateIdeas?.map(x=>({...x,photoId:x.photoId?(photoIds.get(x.photoId)||x.photoId):''}))};
+ const photoIds=new Map();for(let i=0;i<data.photos.length;i++){const p=data.photos[i];note.textContent=`正在合并照片 ${i+1} / ${data.photos.length}……`;if(!state.photos.some(x=>x.id===p.id)){const blob=await(await fetch(p.data)).blob();const result=await uploadPhoto(new Blob([blob],{type:'image/jpeg'}),p.caption||'',true,()=>{},p.created_at);photoIds.set(p.id,result.id)}else photoIds.set(p.id,p.id)}const importedData={...data,photoNotes:data.photoNotes?.map(note=>({...note,id:photoIds.get(note.id)})),dateIdeas:data.dateIdeas?.map(x=>({...x,photoId:x.photoId?(photoIds.get(x.photoId)||x.photoId):''}))};
  if(restore){note.textContent='正在恢复文字、心情和宠物……';const seq=++requestId;accept(await api('/api/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmation:'恢复小屋',expectedRevision:previewRevision,data:{...importedData,photos:[]}})}),seq)}else await mutate('import',{data:{...importedData,photos:[]}});
  if(isLegacy)try{localStorage.setItem('little-days-migrated','1')}catch{}await refreshNow();$('#modal').dataset.busy='0';close();toast(restore?'回忆、心情和宠物已恢复，照片已合并 ♡':'回忆已合并，宠物继续陪你们长大 ♡');
  }catch(e){note.textContent=e.message+' 已上传的照片会保留，重试不会重复导入。';btn.disabled=false}finally{$('#modal').dataset.busy='0'}};

@@ -24,6 +24,10 @@ function reviewMember(slot = reviewSlot) {
 function demoOperation(kind, payload, slot = 1) {
   reviewState = ReviewDomain.applyOperation(reviewState, { id: crypto.randomUUID(), kind, payload }, reviewMember(slot));
 }
+const oldDay = String(Number(demoDay.slice(0,4)) - 4) + demoDay.slice(4);
+if (new Date(oldDay).toISOString().startsWith(oldDay))
+  demoOperation('story.add',{id:crypto.randomUUID(),date:oldDay,title:'第一次交换明信片',text:'那天我们在小邮局各写了一句话，约好每年都来这里。'});
+demoOperation('calendar.add',{id:crypto.randomUUID(),date:futureDay,title:'团团的生日',type:'birthday',note:'一起准备一份小惊喜。'});
 demoOperation('story.add',{id:crypto.randomUUID(),date:demoDay,title:'一起走过的小街',text:'晚风很轻，你说下次还想一起再走一遍。'});
 demoOperation('idea.add',{id:crypto.randomUUID(),text:'找一家安静的小书店，交换一本想让对方读的书'});
 demoOperation('idea.add',{id:crypto.randomUUID(),text:'一起做一顿不看菜谱的早餐'},2);
@@ -62,7 +66,7 @@ window.reviewUploadPhoto = async function(blob, caption, merge = true, onProgres
 
 function reviewSnapshot(state) {
   const photos = Array.from(reviewPhotos.values(), item => item.row).sort((a, b) => b.created_at - a.created_at);
-  return { state: { ...state, photos }, revision: reviewRevision, updatedAt: Date.now() };
+  return { state: { ...state, photoNotes:ReviewDomain.visibleNotes(state,photos), photos }, revision: reviewRevision, updatedAt: Date.now() };
 }
 function reviewResponse() {
   const button = document.querySelector('#review-person');
@@ -89,6 +93,8 @@ window.reviewFetch = async function(path, options = {}) {
       if (options.method === 'DELETE') {
         URL.revokeObjectURL(photo.url);
         reviewPhotos.delete(id);
+        reviewState.photoNotes=reviewState.photoNotes?.filter(note=>note.id!==id);
+        reviewRevision++;
         return Response.json({ ok: true });
       }
       return new Response(photo.blob);

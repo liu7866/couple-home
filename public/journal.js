@@ -198,9 +198,12 @@
         const next = nextAnnual(row.date);
         return [row.date, row.title, '每年 · 下次 ' + fmt(next.date) + (next.days ? ' · ' + next.days + ' 天后' : ' · 今天'), next.date];
       }
-      case 'calendar': return [row.date, row.title, [eventTypes[row.type], row.note].filter(Boolean).join(' · ')];
+      case 'calendar': {
+        const next=row.type==='birthday'?nextAnnual(row.date).date:'';
+        return [row.date,row.title,[eventTypes[row.type],next?'下次 '+fmt(next):'',row.note].filter(Boolean).join(' · '),next];
+      }
       case 'photo': {
-        const tags = [row.ai?.category, ...(row.ai?.tags || [])].filter(Boolean).join(' · ');
+        const tags = [globalThis.LittleDaysPhotos?.category(row.id), row.ai?.category, ...(row.ai?.tags || [])].filter(Boolean).join(' · ');
         return [localDay(row.created_at), row.caption || '未填写备注的照片', [tags, row.ai?.description].filter(Boolean).join('\n')];
       }
     }

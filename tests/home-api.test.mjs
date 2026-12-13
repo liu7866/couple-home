@@ -74,8 +74,15 @@ test('private photo uploads round-trip through R2 and repeat imports deduplicate
  const photo=await get('/api/photos/'+p.id,'bob');assert.equal(photo.status,200);assert.equal(photo.headers.get('content-type'),'image/jpeg');assert.deepEqual(new Uint8Array(await photo.arrayBuffer()),jpeg);
  assert.equal((await get('/api/photos/'+p.id)).status,401);
  const list=(await(await get('/api/home','bob')).json()).state.photos;assert.equal(list.length,2);assert.ok(list.every(photo=>Number.isFinite(photo.created_at)&&photo.created_at>0));const stored=await db.prepare('SELECT created_at FROM photos WHERE id=?').bind(p.id).first();assert.equal(list.find(photo=>photo.id===p.id).created_at,stored.created_at);assert.equal(stored.created_at,originalDate);assert.equal((await upload(jpeg,originalDate+86400000)).status,200);assert.equal((await db.prepare('SELECT created_at FROM photos WHERE id=?').bind(p.id).first()).created_at,originalDate);
+ const note={id:p.id,category:'漫步海边',star:true};
+ const edit={...note,expected:{category:'',star:false}};
+ assert.equal((await post('bob','photo.organize',edit)).status,200);
+ assert.deepEqual((await(await get('/api/home','alice')).json()).state.photoNotes,[note]);
+ assert.equal((await post('alice','photo.organize',{...edit,star:false})).status,409);
  const removed=await mf.dispatchFetch(origin+'/api/photos/'+p.id,{method:'DELETE',headers:{...auth('bob'),Origin:origin}});assert.equal(removed.status,200);
  assert.equal((await get('/api/photos/'+p.id,'alice')).status,404);
+ assert.equal((await post('alice','photo.organize',edit)).status,409);
+ assert.deepEqual(JSON.parse((await db.prepare('SELECT data FROM room_state WHERE id=1').first()).data).photoNotes,[]);
 });
 
 
