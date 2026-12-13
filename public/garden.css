@@ -51,8 +51,9 @@
 .next-day span,.meeting-countdown span{font-weight:600}
 .next-day strong{color:var(--rose);font:600 40px/1 Georgia,var(--serif);white-space:nowrap}
 .next-day small{font:500 14px system-ui;margin-left:4px}
-#anniversary-list article{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px dashed var(--line)}
-#anniversary-list article>div{flex:1}
+#anniversary-list article{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px;align-items:center;padding:14px 0;border-bottom:1px dashed var(--line)}
+.date-actions,.calendar-actions{display:flex;align-items:center;flex:none;gap:4px}
+.date-actions button,.calendar-actions button{min-width:44px}
 #anniversary-list span{color:var(--rose);font-weight:600}
 #anniversary-list button{flex:none}
 .anniversary-actions{flex-wrap:wrap;gap:6px}
@@ -175,7 +176,42 @@ progress{width:100%;accent-color:var(--rose)}
 .calendar-weekday{font-size:13px;color:var(--muted)}
 .calendar-day.is-today,.calendar-day:hover{background:var(--tint);color:var(--rose)}
 .calendar-day.selected{background:var(--rose);color:white}
-.calendar-day i{position:absolute;bottom:4px;left:calc(50% - 2.5px);width:5px;height:5px;background:currentColor;border-radius:50%}
+.calendar-card{scroll-margin-top:20px}
+.calendar-toolbar{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:6px}
+.calendar-toolbar button{border-radius:12px;color:var(--rose);background:var(--paper)}
+.month-label{position:relative;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;cursor:pointer;border-radius:14px}
+.month-label span{color:var(--rose)}
+.month-label:focus-within{outline:2px solid var(--sage)}
+#calendar-jump{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+#calendar-jump:focus{opacity:1;background:var(--card);padding-inline:4px;outline:0}
+#calendar-jump::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
+.calendar-day i,.calendar-key span:before{width:6px;height:6px;background:currentColor;border-radius:50%;color:var(--sage)}
+.calendar-day i{position:absolute;bottom:4px;left:calc(50% - 3px)}
+.calendar-key{display:flex;justify-content:center;gap:18px;font-size:12px;color:var(--muted)}
+.calendar-key span:before{content:"";display:inline-block;vertical-align:middle;margin-right:6px}
+.calendar-day .annual-mark,.calendar-key span+span:before{color:var(--rose);border-radius:1px;transform:rotate(45deg)}
+.calendar-day.has-annual.has-event .annual-mark{margin-left:6px}
+.calendar-day.has-annual.has-event .event-mark{margin-left:-6px}
+.calendar-day.selected i{color:inherit}
+.calendar-row small{white-space:pre-wrap;overflow-wrap:anywhere}
+.calendar-annual strong{color:var(--rose)}
+.calendar-annual strong:before{content:'♡';margin-right:6px}
+.calendar-create{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.calendar-create .outline{flex:auto;padding-inline:10px}
+.calendar-create .text-button{margin-inline:auto}
+.revision-field{margin:12px 0;border:0;padding:0;min-width:0;display:grid;gap:8px}
+.revision-field legend{font-weight:600;padding:0 0 6px}
+.revision-field button{display:grid;justify-items:start;gap:4px;text-align:left;white-space:pre-wrap;justify-content:stretch;padding:10px 12px}
+.revision-field button[aria-pressed=true]{border-color:var(--rose);box-shadow:inset 0 0 0 1px var(--rose);background:var(--tint)}
+.revision-field button[aria-pressed=true] b:before{content:'✓ '}
+.revision-field button span{font-weight:400;color:var(--ink);max-height:11em;overflow:auto;max-width:100%}
+@media(max-width:510px){
+ #anniversary-list article,.compact-row.calendar-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+ .calendar-row>span,.calendar-actions,.date-actions{grid-column:1/-1}
+ .calendar-actions,.date-actions{justify-self:end}
+ .calendar-filters{gap:4px}
+ .calendar-toolbar{gap:2px}
+}
 .meeting-countdown{background:var(--tint);color:var(--rose);padding:14px;border-radius:14px;font-size:14px}
 .meeting-countdown strong{flex:none;font:700 22px var(--serif)}
 .little-coupon{border:1px dashed var(--rose);border-left:6px solid var(--rose);border-radius:14px;padding:14px 18px;margin-top:16px;background:var(--paper)}

@@ -21,7 +21,7 @@
   };
   const views = {};
   const normalize = value => value.normalize('NFKC').toLowerCase().trim();
-  const sealed = row => row.locked ?? Boolean(row.openDate && row.openDate > today());
+  const sealed = row => Boolean(row.locked || row.openDate > today());
 
   function matches(kind, row, filter, words, links) {
     if (kind === 'letter' && sealed(row)) {
@@ -164,7 +164,7 @@
       try {
         await mutate(kind + '.edit', { id, expected, text: data.get('text'), ...(story ? { title: data.get('title'), date: data.get('date') } : {}) });
       } catch (error) {
-        if (error.status === 409) await refreshNow().catch(() => {});
+        if (error.status === 409 && !error.editConflict) await refreshNow().catch(() => {});
         throw error;
       }
       close();
@@ -178,7 +178,7 @@
   // outside the search corpus, including their titles, dates and result counts.
   const sources = {
     story: ['stories', '故事'], wish: ['wishes', '心愿'], letter: ['letters', '已开启的信'],
-    photo: ['photos', '照片'], calendar: ['calendar', '日历'],
+    photo: ['photos', '照片'], calendar: ['calendar', '日历'], anniversary: ['anniversaries', '纪念日'],
   };
   const eventTypes = { meet: '相见', date: '约会', birthday: '生日', other: '日常' };
   const batchSize = 12;
@@ -194,6 +194,10 @@
       case 'story': return [row.date, row.title, row.text];
       case 'wish': return [localDay(row.createdAt), row.text, row.done ? '已完成' : '未完成'];
       case 'letter': return [row.date, row.author, row.text];
+      case 'anniversary': {
+        const next = nextAnnual(row.date);
+        return [row.date, row.title, '每年 · 下次 ' + fmt(next.date) + (next.days ? ' · ' + next.days + ' 天后' : ' · 今天'), next.date];
+      }
       case 'calendar': return [row.date, row.title, [eventTypes[row.type], row.note].filter(Boolean).join(' · ')];
       case 'photo': {
         const tags = [row.ai?.category, ...(row.ai?.tags || [])].filter(Boolean).join(' · ');
@@ -207,14 +211,19 @@
     const records = [], day = today();
     for (const [kind, [key, label]] of Object.entries(sources)) {
       if (selected && kind !== selected) continue;
-      for (const row of state[key] || []) {
+      let rows = state[key] || [];
+      if (kind === 'anniversary' && state.start) {
+        rows = [...rows, { id: 'start', title: '我们的恋爱纪念日', date: state.start }];
+      }
+      for (const row of rows) {
         if (kind === 'letter' && (row.locked || row.openDate > day)) continue;
-        const [date, title, text] = describe(kind, row);
+        const [date, title, text, occurrence] = describe(kind, row);
         if (words.length) {
-          const full = normalize([date, fmt(date), title, text].join(' '));
+          const full = normalize([label, date, fmt(date), title, text, occurrence].join(' '));
           if (!words.every(word => full.includes(word))) continue;
         }
-        records.push({ label, date, title, text, photo: kind === 'photo' ? row.id : '' });
+        const calendarDay = occurrence || (kind === 'calendar' ? date : '');
+        records.push({ label, date, title, text, calendarDay, photo: kind === 'photo' ? row.id : '' });
       }
     }
     return records.reverse().sort((a, b) => b.date.localeCompare(a.date));
@@ -225,13 +234,14 @@
     return esc(chars.length > limit ? chars.slice(0, limit).join('') + '…' : chars.join(''));
   }
 
-  function memoryResult({ label, date, title, text, photo }) {
+  function memoryResult({ label, date, title, text, photo, calendarDay }) {
+    const jump = calendarDay ? '<button class="text-button" type="button" data-memory-day="' + esc(calendarDay) + '">在双人日历查看 →</button>' : '';
     const image = photo ? ` data-memory-photo="${esc(photo)}"` : '';
     const longTitle = Array.from(title).length > 36;
     return `<details class="memory-result"${image}><summary>
       <small>${label}${date ? ' · ' + esc(fmt(date)) : ''}</small>
       <strong>${preview(title, 36)}</strong>${text ? '<span>' + preview(text, 64) + '</span>' : ''}
-      </summary><div class="memory-detail">${longTitle ? '<p>' + esc(title) + '</p>' : ''}${text ? '<p>' + esc(text) + '</p>' : ''}</div></details>`;
+      </summary><div class="memory-detail">${longTitle ? '<p>' + esc(title) + '</p>' : ''}${text ? '<p>' + esc(text) + '</p>' : ''}${jump}</div></details>`;
   }
 
   function dismissSearch() {
@@ -294,6 +304,12 @@
     view.query.oncompositionend = changed;
     view.kind.onchange = changed;
     view.more.onclick = () => { view.limit += batchSize; showMatches(view); };
+    view.results.addEventListener('click', event => {
+      const day = event.target.closest('[data-memory-day]')?.dataset.memoryDay;
+      if (!day || !currentSearch(view)) return;
+      dismissSearch();
+      LittleDaysDashboard.openCalendar(day);
+    });
     view.results.addEventListener('toggle', event => loadMemoryPhoto(event, view), true);
     showMatches(view);
     view.query.focus();

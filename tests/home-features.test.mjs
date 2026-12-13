@@ -21,6 +21,44 @@ test('backup restores all extensions and merges without overwriting newer choice
 });
 test('invalid calendar dates and oversized feature payloads are rejected',()=>{assert.throws(()=>applyOperation(initialState(now),op('calendar.add',{id:crypto.randomUUID(),title:'日子',date:'2026-02-30',type:'meet'}),a,now));assert.throws(()=>applyOperation(initialState(now),op('daily.answer',{answer:'x'.repeat(1001)}),a,now))});
 
+const meeting={title:'碰面',date:'2026-12-13',type:'meet',note:''};
+const rescheduled={title:'散步',date:'2027-01-01',type:'date',note:'带围巾'};
+
+test('a partner can reschedule an appointment without changing its identity or author',()=>{
+ const id=crypto.randomUUID();
+ const state=applyOperation(initialState(now),op('calendar.add',{id,...meeting}),a,now);
+ const edited=applyOperation(state,op('calendar.edit',{id,expected:meeting,...rescheduled,by:2}),b,now);
+ assert.deepEqual(state.calendar,[{id,...meeting,by:1}]);
+ assert.deepEqual(edited.calendar,[{id,...rescheduled,by:1}]);
+ assert.deepEqual(restoreState(edited,a,now+1).calendar,edited.calendar);
+ assert.deepEqual(applyOperation(edited,op('calendar.remove',{id,expected:rescheduled}),a,now).calendar,[]);
+ assert.deepEqual(applyOperation(edited,op('calendar.remove',{id}),a,now).calendar,[]);
+});
+
+test('stale calendar edits and removals conflict on every field, including a changed note',()=>{
+ const id=crypto.randomUUID();
+ const state=applyOperation(initialState(now),op('calendar.add',{id,...meeting}),a,now);
+ for(const field of Object.keys(meeting)){
+  const next=applyOperation(state,op('calendar.edit',{id,...meeting,[field]:rescheduled[field],expected:meeting}),a,now);
+  for(const kind of ['calendar.edit','calendar.remove']){
+   assert.throws(()=>applyOperation(next,op(kind,{id,...rescheduled,expected:meeting}),b,now),{status:409});
+  }
+ }
+ const removed=applyOperation(state,op('calendar.remove',{id}),a,now);
+ assert.throws(()=>applyOperation(removed,op('calendar.edit',{id,...rescheduled,expected:meeting}),b,now),{status:409});
+});
+
+test('calendar edits validate the snapshot and form fields without truncating the note',()=>{
+ const id=crypto.randomUUID();
+ const state=applyOperation(initialState(now),op('calendar.add',{id,...meeting}),a,now);
+ for(const invalid of [{expected:undefined},{expected:{...meeting,note:null}},{title:' '},{date:'2027-02-29'},
+  {type:'unknown'},{note:'x'.repeat(501)},{note:123}]){
+  assert.throws(()=>applyOperation(state,op('calendar.edit',{id,...rescheduled,expected:meeting,...invalid}),b,now),{status:400});
+ }
+ assert.throws(()=>applyOperation(state,op('calendar.remove',{id,expected:null}),a,now),{status:400});
+ assert.deepEqual(state.calendar,[{id,...meeting,by:1}]);
+});
+
 test('missed questions can be answered later without inventing past or future questions',()=>{
  const earlier=now-86400000;let state=applyOperation(initialState(earlier),op('daily.answer',{answer:'昨天的心意'}),a,earlier);const day=Object.keys(state.daily)[0];state=applyOperation(state,op('daily.answer',{day,answer:'迟到但认真的回应'}),b,now);assert.equal(publicState(state,now,1).daily[day].revealed,true);assert.throws(()=>applyOperation(state,op('daily.answer',{day:'2000-01-01',answer:'伪造问题'}),b,now));assert.throws(()=>applyOperation(state,op('daily.answer',{day:'2099-01-01',answer:'未来问题'}),b,now));
 });

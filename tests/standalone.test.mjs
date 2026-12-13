@@ -108,6 +108,28 @@ test('standalone server works with no Cloudflare or ChatGPT identity', async t =
     const archive = await (await get('/api/backup', ownerCookie)).json(); assert.equal(archive.state.letters[0].text, '未来见'); assert.ok(!JSON.stringify(archive).includes('password_hash'));
   });
 
+  await t.test('a partner can move a shared date and stale edits and deletions leave the new date intact', async () => {
+    for (const [kind, key, details] of [
+      ['calendar', 'calendar', { type: 'meet', note: '车站见' }],
+      ['anniversary', 'anniversaries', {}],
+    ]) {
+      const id = randomUUID(), original = { title: '见面', date: '2027-02-01', ...details };
+      const moved = { ...original, date: '2027-03-01' };
+      assert.equal((await change(ownerCookie, kind + '.add', { id, ...original })).status, 200);
+      const seen = await (await get('/api/home', partnerCookie)).json();
+      const expected = seen.state[key].find(row => row.id === id);
+      assert.equal(expected.date, original.date);
+      const edit = await change(partnerCookie, kind + '.edit', { id, expected, ...moved });
+      assert.equal(edit.status, 200);
+      assert.equal((await change(ownerCookie, kind + '.edit', { id, expected: original, ...original, title: '旧页面' })).status, 409);
+      assert.equal((await change(ownerCookie, kind + '.remove', { id, expected: original })).status, 409);
+      const current = await (await get('/api/home', ownerCookie)).json();
+      assert.equal(current.revision, seen.revision + 1);
+      assert.deepEqual(current.state[key].find(row => row.id === id), { ...expected, ...moved });
+      assert.equal((await change(ownerCookie, kind + '.remove', { id, expected: moved })).status, 200);
+    }
+  });
+
   await t.test('JPEG photos persist privately and unsafe storage paths cannot escape the data directory', async () => {
     const form = new FormData(); form.append('photo', new File([jpeg], 'memory.jpg', { type: 'image/jpeg' })); form.append('caption', '一起看海');
     const uploaded = await call('/api/photos', { method: 'POST', headers: { Origin: origin, Cookie: ownerCookie }, body: form });

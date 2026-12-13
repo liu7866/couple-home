@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source = await readFile('public/journal.js', 'utf8');
+const app = await readFile('public/app.js', 'utf8');
 const day = '2026-12-12';
 const now = Date.parse('2026-12-11T16:10:00Z');
 
@@ -37,6 +38,8 @@ function fixture(data = {}) {
     loadPagesPhotos: () => { photos.push('pages'); },
     albumPhotos: () => { throw Error('album filters must not affect this search'); },
   });
+  vm.runInContext(app.slice(app.indexOf('const daynum='),app.indexOf('const fmt=')) +
+    app.slice(app.indexOf('function nextAnnual('),app.indexOf('function upcomingAnniversaries(')), context);
   vm.runInContext(source, context);
   const journal = context.LittleDaysJournal;
   journal.search();
@@ -163,4 +166,30 @@ test('closing, signing out, switching rooms or changing identity clears private 
     ui.journal.search();
     assert.equal(ui.dialog.open, false);
   }
+});
+
+test('search combines anniversary names, original dates and the next occurrence, then focuses that day',()=>{
+  const ui=fixture({
+    start:'2020-06-18',
+    anniversaries:[{id:'leap-day',title:'第一次见面',date:'2024-02-29'}],
+    calendar:[{id:'calendar',date:'2027-02-28',title:'相见',type:'meet',note:'带伞'}],
+  });
+  ui.select('anniversary');
+  assert.match(ui.count,/2 \/ 2/);
+  assert.match(ui.html,/我们的恋爱纪念日/);
+  ui.search('2024.02.29 纪念日');
+  assert.match(ui.html,/第一次见面/);
+  ui.search('2027-02-28');
+  assert.match(ui.html,/data-memory-day="2027-02-28"/);
+  assert.match(ui.count,/1 \/ 1/);
+  ui.select('');
+  assert.match(ui.count,/2 \/ 2/);
+  const calls=[];
+  ui.context.LittleDaysDashboard={openCalendar:day=>calls.push(day)};
+  const jump=()=>ui.results.listeners.click({target:{closest:()=>({dataset:{memoryDay:'2027-02-28'}})}});
+  jump();
+  assert.equal(ui.dialog.open,false);
+  assert.equal(ui.query.value,'');
+  jump();
+  assert.deepEqual(calls,['2027-02-28']);
 });

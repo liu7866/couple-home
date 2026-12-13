@@ -44,6 +44,27 @@ test('two signed-in devices share changes, pet care and sealed letters',async()=
  s=(await(await get('/api/home','bob')).json()).state;assert.equal(s.letters[0].locked,true);assert.equal(s.letters[0].text,'');
 });
 
+test('D1 preserves a partner’s rescheduled dates when stale HTTP edits and deletions conflict',async()=>{
+ for(const [kind,key,details] of [
+   ['calendar','calendar',{type:'date',note:'河边散步'}],
+   ['anniversary','anniversaries',{}],
+ ]){
+   const id=crypto.randomUUID(),original={title:'散步',date:'2027-01-31',...details};
+   const moved={...original,date:'2027-02-01'};
+   assert.equal((await post('bob',kind+'.add',{id,...original})).status,200);
+   const seen=await (await get('/api/home','alice')).json();
+   const expected=seen.state[key].find(row=>row.id===id);
+   assert.equal(expected.date,original.date);
+   assert.equal((await post('alice',kind+'.edit',{id,expected,...moved})).status,200);
+   assert.equal((await post('bob',kind+'.edit',{id,expected:original,...original,title:'旧页面'})).status,409);
+   assert.equal((await post('bob',kind+'.remove',{id,expected:original})).status,409);
+   const current=await (await get('/api/home','bob')).json();
+   assert.equal(current.revision,seen.revision+1);
+   assert.deepEqual(current.state[key].find(row=>row.id===id),{...expected,...moved});
+   assert.equal((await post('bob',kind+'.remove',{id,expected:moved})).status,200);
+ }
+});
+
 test('private photo uploads round-trip through R2 and repeat imports deduplicate',async()=>{
  const jpeg=new Uint8Array([255,216,255,224,12,34,255,217]);
  const upload=async (bytes,createdAt)=>{const f=new FormData();f.append('photo',new Blob([bytes],{type:'image/jpeg'}),'memory.jpg');f.append('caption','一起看海');f.append('merge','1');if(createdAt!==undefined)f.append('created_at',String(createdAt));const encoded=new Request(origin+'/api/photos',{method:'POST',body:f});return mf.dispatchFetch(origin+'/api/photos',{method:'POST',headers:{...identity('alice'),Origin:origin,...Object.fromEntries(encoded.headers)},body:await encoded.arrayBuffer()})};

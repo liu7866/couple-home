@@ -150,6 +150,7 @@
       setTimeout(()=>{invalidField=null},0);
     },true);
     active.querySelector('button[type="submit"]').textContent='保存宠物设计';
+    return rebuild;
   }
   root.LittleDaysStudio={attach};
 })(globalThis);

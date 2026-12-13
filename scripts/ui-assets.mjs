@@ -3,7 +3,7 @@
 export const uiAssets = [
   'style.css', 'garden.css', 'pet-studio.css',
   'pet-view.js', 'room-helpers.js', 'app.js', 'album.js', 'features.js',
-  'journal.js', 'pet-studio.js', 'dashboard.js',
+  'journal.js', 'pet-studio.js', 'dashboard.js', 'calendar-export.js', 'edit-review.js',
 ];
 export const standaloneAssets = [...uiAssets, 'entry.js', 'favicon.svg'];
 

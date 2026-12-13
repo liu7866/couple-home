@@ -99,7 +99,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const roleLabel=slot=>STANDALONE_MODE?((window.LittleDaysEntry?.identityNames||['成员一','成员二'])[Number(slot)-1]||'小屋成员'):Number(slot)===1?'成员一':Number(slot)===2?'成员二':'小屋成员';
 const uid=()=>typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
 const today=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
-const daynum=s=>{const p=s.split('-').map(Number);return Date.UTC(p[0],p[1]-1,p[2])/86400000};const fmt=s=>String(s??'').replaceAll('-','.');
+const daynum=s=>Date.parse(s+'T00:00:00Z')/86400000;const fmt=s=>String(s??'').replaceAll('-','.');
 function toast(msg){const spot=$('#modal').open?$('#modal'):document.body;spot.append?.($('#toast'));$('#toast').textContent=msg;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3800)}
 function status(text,error=false){$('#sync-status').textContent=text;$('#sync-refresh').classList.toggle('error',error)}
 function resetRoomView() {
@@ -115,6 +115,11 @@ function resetRoomView() {
  globalThis.LittleDaysJournal?.reset();
  globalThis.LittleDaysAlbum?.reset();
  globalThis.LittleDaysDashboard?.clearCover();
+ if(globalThis.LITTLE_DAYS_FEATURES_READY){
+  calendarView=today().slice(0,7);
+  calendarSelected='';
+  roomPreview=null;
+ }
  const dialog=$('#modal');
  if(dialog.open)dialog.close();
  dialog.dataset.busy='0';
@@ -197,6 +202,7 @@ function mutate(kind,payload){
    if(kind.endsWith('.add'))globalThis.LittleDaysJournal?.reveal(kind,payload.id);
    return true;
   }catch(e){
+   if(e.status===409 && payload.expected && !kind.endsWith('.remove'))e.editConflict={kind,payload};
    if(generation===sessionGeneration)status('保存未完成',true);
    throw e;
   }finally{pending--}
@@ -205,35 +211,50 @@ function mutate(kind,payload){
  return task;
 }
 function close(){if($('#modal').dataset.busy==='1'){toast('正在整理或恢复，请稍候。');return}$('#modal').close()}function modal(title,html=''){$('#modal-title').textContent=title;$('#modal-content').innerHTML=html;$('#modal').showModal();$('#modal').scrollTop=0}
-function formSnapshot(form){return JSON.stringify([...new FormData(form)].map(([key,value])=>[key,typeof value==='string'?value:{name:value.name,size:value.size,lastModified:value.lastModified}]))}
-function unsavedModalForm(){const f=$('#active-form');return $('#modal').open&&f&&(f.dataset.saving==='1'||formSnapshot(f)!==f.dataset.original)}
+function formSnapshot(form){return JSON.stringify([...new FormData(form)].map(([key,value])=>[key,typeof value==='string'?value:{name:value.name,size:value.size,lastModified:value.name?value.lastModified:0}]))}
+function unsavedModalForm(){const f=$('#active-form');return $('#modal').open&&f&&(f.dataset.saving==='1'||f.dataset.reviewed==='1'||formSnapshot(f)!==f.dataset.original)}
 function requestModalClose(){const f=$('#active-form');if($('#modal').dataset.busy==='1'||f?.dataset.saving==='1'){toast('正在保存或整理，请稍候。');return false}if(unsavedModalForm()&&!confirm('内容还没有保存，确定放下这次编辑吗？'))return false;close();return true}
 $('#modal').addEventListener('cancel',e=>{e.preventDefault();requestModalClose()});$('#close-modal').onclick=requestModalClose;$('#modal').addEventListener('click',e=>{if(e.target===$('#modal')){const r=$('#modal').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)requestModalClose()}});
 window.addEventListener('beforeunload',e=>{if(unsavedModalForm()){e.preventDefault();e.returnValue=''}});
 function field(label,name,type='text',value='',extra=''){return `<label class="form-field">${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`}
 function form(html,onSubmit,draftKind=''){
- $('#modal-content').innerHTML=`<form id="active-form">${html}<p class="form-error" role="alert" hidden></p><div class="form-actions"><button type="button" class="outline" id="cancel">取消</button><button class="primary" type="submit">好好收藏 ♡</button></div></form>`;
+ $('#modal-content').innerHTML=`<form id="active-form">${html}<div class="form-error" role="alert" hidden></div><div class="form-actions"><button type="button" class="outline" id="cancel">取消</button><button class="primary" type="submit">好好收藏 ♡</button></div></form>`;
  $('#cancel').onclick=requestModalClose;
  const activeForm=$('#active-form'),error=activeForm.querySelector('.form-error');
  activeForm.dataset.original=formSnapshot(activeForm);
  if(draftKind)attachDraft(activeForm,draftKind);
  activeForm.onsubmit=async e=>{
   e.preventDefault();
-  if(activeForm.dataset.saving==='1')return;
+  if(activeForm.dataset.saving==='1'||activeForm.reviewPending?.())return;
   if($('#modal').dataset.busy==='1'){toast('正在整理文件，请稍候再保存。');return}
   const btn=e.submitter||activeForm.querySelector('[type=submit]');
   activeForm.dataset.saving='1';btn.disabled=true;error.hidden=true;
+  const submitted=formSnapshot(activeForm);
   try{await onSubmit(new FormData(activeForm));activeForm.clearDraft?.()}
   catch(err){
    if(activeForm.isConnected&&$('#modal').open){
     error.textContent=err.message||'没有保存成功，请重试。';error.hidden=false;
-    error.scrollIntoView({block:'nearest'});
+    if(err.editConflict)await globalThis.LittleDaysReview?.compare(activeForm,error,err.editConflict,submitted);
+    if(activeForm.isConnected)error.scrollIntoView({block:'nearest'});
    }
   }finally{activeForm.dataset.saving='0';btn.disabled=false}
  };
 }
 function needReady(){if(ready)return true;toast('请先登录并连接云端小屋。');return false}
-function nextAnnual(date){const[first,m,d]=date.split('-').map(Number);let year=Math.max(first,Number(today().slice(0,4)));const candidate=y=>{const last=new Date(Date.UTC(y,m,0)).getUTCDate();return `${y}-${String(m).padStart(2,'0')}-${String(Math.min(d,last)).padStart(2,'0')}`};let s=candidate(year);if(s<today())s=candidate(++year);return{date:s,days:daynum(s)-daynum(today())}}
+function nextAnnual(date) {
+ const now=today(), year=Math.max(Number(date.slice(0,4)),Number(now.slice(0,4)));
+ let next=annualOccurrence(date,year);
+ if(next<now)next=annualOccurrence(date,year+1);
+ return {date:next,days:daynum(next)-daynum(now)};
+}
+// The first recorded day is inclusive. Always derive leap-day occurrences
+// from the original date, so a February 28 fallback never becomes permanent.
+function annualOccurrence(date,year) {
+ const candidate=String(year).padStart(4,'0')+date.slice(4);
+ if(candidate<date)return '';
+ return candidate.endsWith('-02-29') && (year%4 || (!(year%100) && year%400))
+   ? candidate.slice(0,-2)+'28' : candidate;
+}
 function upcomingAnniversaries(){
  const rows=[...state.anniversaries];
  if(state.start)rows.push({id:'start',title:'我们的恋爱纪念日',date:state.start});
@@ -285,7 +306,7 @@ function render(){
  $('#days').innerHTML=elapsed?elapsed+'<small> 天</small>':'';$('#since').textContent=state.start?'从 '+fmt(state.start)+' 开始':'写下在一起的第一天，开启纪念日倒数。';
  $('#intro').textContent=state.intro||'一起吃过的饭、看过的落日，都值得被好好收藏。';
  const next=upcomingAnniversaries()[0];
- renderContent('#anniversary-content',next?`<div><span>${esc(next.title)}</span><p>${fmt(next.date)} ${next.id!=='start'?`<button class="remove" data-remove-anniversary="${esc(next.id)}" aria-label="删除纪念日">移除</button>`:''}</p></div><strong>${next.days===0?'今天':next.days}${next.days===0?'':'<small>天后</small>'}</strong>`:'<div><span>把重要的日子，放在心上。</span><p>从第一个纪念日开始记录</p></div>');
+ renderContent('#anniversary-content',next?`<div><span>${esc(next.title)}</span><p>${fmt(next.date)} ${next.id!=='start'?`<button class="text-button" data-edit-anniversary="${esc(next.id)}" aria-label="编辑纪念日">编辑</button>`:''}</p></div><strong>${next.days===0?'今天':next.days}${next.days===0?'':'<small>天后</small>'}</strong>`:'<div><span>把重要的日子，放在心上。</span><p>从第一个纪念日开始记录</p></div>');
  const moods=state.moods[today()]||{},mine=moods[me?.slot],other=moods[me?.slot===1?2:1];document.querySelectorAll('[data-mood]').forEach(b=>{b.classList.toggle('selected',b.dataset.mood===mine);b.setAttribute('aria-pressed',String(b.dataset.mood===mine))});$('#mood-note').textContent=mine?`我的心情：${mine} · 已同步 ♡`:'今天，还没有留下你的心情。';$('#partner-mood').textContent=other?`${state.names[me?.slot===1?1:0]}今天：${other}`:'也给对方，留一点表达的空间。';
  globalThis.LittleDaysJournal?.render();
  globalThis.LittleDaysDashboard?.render();
@@ -348,7 +369,12 @@ $('#pet-settings').onclick=()=>{
  active.addEventListener('input',preview);active.addEventListener('change',preview);
  list.addEventListener('click',e=>{const button=e.target.closest('[data-remove-stage]');if(button&&list.children.length>2){button.closest('[data-stage-row]').remove();preview()}});
  $('#add-pet-stage').onclick=()=>{if(list.children.length>=5)return;const last=list.lastElementChild;const next=Math.min(100000000,Number(last.querySelector('[name="stageStart"]').value||0)+200);list.insertAdjacentHTML('beforeend',row({name:'新阶段',start:next,kind:'cat',shape:'grown',color:'#e9c49a',accessory:'default'},list.children.length));preview()};preview();
- globalThis.LittleDaysStudio?.attach(list,active,state.pet.xp);
+ const rebuild=globalThis.LittleDaysStudio?.attach(list,active,state.pet.xp);
+ active.replaceStages=stages=>{
+  list.innerHTML=stages.map(row).join('');
+  preview();
+  rebuild?.();
+ };
 };
 $('#care-history').onclick=()=>{const logs=state.pet.careLog;modal('两个人的照顾日记',logs.length?logs.map(l=>`<div class="care-log">♡ ${esc(l.actor)}${careWords[l.action]}<small>${new Date(l.at).toLocaleString('zh-CN')} · 一点点陪伴，一起长大</small></div>`).join(''):'<p class="pet-help">还没有照顾记录。第一份小零食，第一下摸摸，都值得记下来。</p>')};
 document.querySelectorAll('[data-care]').forEach(b=>b.onclick=async()=>{if(!needReady()||petCareBusy)return;petCareBusy=true;renderPet();try{await mutate('pet.care',{action:b.dataset.care});toast(b.dataset.care==='sleep'?'盖好小被子，让它安心睡一会儿 ♡':`${state.pet.name}收到了你的小小心意 ♡`)}catch(e){toast(e.message)}finally{petCareBusy=false;renderPet()}});
@@ -365,7 +391,7 @@ function passwordForm(slot){close();modal(roleLabel(slot)+' · '+state.names[slo
 $('#key-login-form').onsubmit=async e=>{e.preventDefault();const button=$('#key-login-button');button.disabled=true;$('#login-note').textContent='正在为你打开小屋……';showConnectionRetry(false);try{const login=await api('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slot:Number($('#login-slot').value),password:$('#home-password').value,remember:$('#remember-device').checked})});loginRequired=false;if(PAGES_MODE){if(!login.token)throw new Error('登录通道尚未准备好，请稍后重试。');pagesToken=login.token;if($('#remember-device').checked){try{localStorage.setItem(DEVICE_KEY,JSON.stringify({token:login.token,expiresAt:login.expiresAt}))}catch{toast('此浏览器无法记住登录，当前页面仍可使用。')}}else try{localStorage.removeItem(DEVICE_KEY)}catch{}}$('#home-password').value='';$('#home-password').type='password';$('#password-visibility').textContent='显示';$('#password-visibility').setAttribute('aria-pressed','false');await refreshNow();toast('欢迎回家 ♡')}catch(err){$('#login-note').textContent=err.message;showConnectionRetry(!!err.connection)}finally{button.disabled=false}};
 $('#password-visibility').onclick=()=>{const input=$('#home-password'),shown=input.type==='password';input.type=shown?'text':'password';$('#password-visibility').textContent=shown?'隐藏':'显示';$('#password-visibility').setAttribute('aria-pressed',String(shown))};
 $('#add-story').onclick=()=>{if(!needReady())return;modal('记下一个心动瞬间');form(field('这一天','date','date',today(),'required')+field('给回忆起个名字','title','text','','required maxlength="40" placeholder="第一次一起看海"')+'<label class="form-field">想记住的细节<textarea name="text" maxlength="1500" required placeholder="那天的天气、对方说的话，还有你的心情……"></textarea></label>',async d=>{await mutate('story.add',{...Object.fromEntries(d),id:uid()});close();toast('一段回忆，已经为两个人收藏好了')},'story')};
-$('#add-anniversary').onclick=()=>{if(!needReady())return;modal('添加一个值得期待的日子');form(field('纪念日名称','title','text','','required maxlength="30" placeholder="你的生日 / 第一次牵手"')+field('日期（每年提醒）','date','date',today(),'required'),async d=>{await mutate('anniversary.add',{...Object.fromEntries(d),id:uid()});close();toast('重要的日子，记住了 ♡')})};
+$('#add-anniversary').onclick=()=>globalThis.LittleDaysDashboard?.editDate();
 document.querySelectorAll('[data-mood]').forEach(b=>b.onclick=async()=>{if(!needReady())return;try{await mutate('mood',{mood:b.dataset.mood});toast('今天的心情，对方也能看到啦')}catch(e){toast(e.message)}});
 
 $('#wish-form').onsubmit=async e=>{e.preventDefault();if(!needReady())return;const text=$('#wish-input').value.trim();if(!text)return;const btn=e.submitter;btn.disabled=true;try{await mutate('wish.add',{id:uid(),text});$('#wish-input').value='';toast('又多了一个一起期待的以后')}catch(err){toast(err.message)}finally{btn.disabled=false}};
@@ -418,7 +444,78 @@ function addPhoto(){
  let preview='';$('#active-form input[name="photo"]').onchange=e=>{if(preview)URL.revokeObjectURL(preview);const files=e.target.files;$('#photo-preview').hidden=!files.length;if(files.length){preview=URL.createObjectURL(files[0]);$('#photo-preview').src=preview}$('#upload-status').textContent=files.length?'已选择 '+files.length+' 张照片，可继续更换选择。':''};$('#modal').addEventListener('close',()=>{if(preview)URL.revokeObjectURL(preview)},{once:true});
 }
 $('#add-photo').onclick=addPhoto;
-document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-upload'))return addPhoto();if(b.dataset.viewPhoto)return viewPhoto(b.dataset.viewPhoto);if(b.dataset.toggleWish){if(!needReady())return;const w=state.wishes.find(x=>x.id===b.dataset.toggleWish);b.disabled=true;try{await mutate('wish.toggle',{id:w.id,done:!w.done})}catch(err){toast(err.message)}finally{b.disabled=false}return}for(const[attr,kind]of [['removeStory','story.remove'],['removePhoto','photo.remove'],['removeWish','wish.remove'],['removeLetter','letter.remove'],['removeAnniversary','anniversary.remove']])if(b.dataset[attr]){if(!needReady())return;const id=b.dataset[attr];modal('把这条记录收走吗？','<p class="form-help">移除会同步到两台设备，无法直接撤销。重要的回忆可以先导出保存。</p><div class="form-actions"><button class="outline" id="keep-item">留下它</button><button class="primary" id="confirm-remove">确认移除</button></div>');$('#keep-item').onclick=close;$('#confirm-remove').onclick=async e=>{e.target.disabled=true;try{if(kind==='photo.remove'){await api('/api/photos/'+encodeURIComponent(id),{method:'DELETE'});await refreshNow()}else await mutate(kind,{id});close();toast('已同步移除')}catch(err){toast(err.message);e.target.disabled=false}};break}});
+// The snapshot belongs to the confirmation, even if polling updates the list.
+function confirmRemoval(kind,id) {
+ const key={'story.remove':'stories','wish.remove':'wishes','anniversary.remove':'anniversaries',
+  'letter.remove':'letters','photo.remove':'photos'}[kind];
+ const row=state[key].find(item=>item.id===id);
+ if(!row)return toast('这条记录已被移除。');
+ const payload={id};
+ let summary=row.title||row.caption||'这张照片',linked='';
+ if(key==='stories'){
+  const links=(state.dateIdeas||[]).filter(item=>item.storyId===id).map(item=>item.id).sort();
+  payload.expected={title:row.title,date:row.date,text:row.text,links};
+  if(links.length)linked='这也会解除与 '+links.length+' 次约会的关联。';
+ }else if(key==='wishes'){
+  payload.expected={text:row.text,done:row.done};
+  summary=(row.done?'已完成 · ':'未完成 · ')+row.text;
+ }else if(key==='anniversaries'){
+  payload.expected={title:row.title,date:row.date};
+  linked='双人日历中的每年提醒也会一起移除。';
+ }else if(key==='letters')summary=row.author+' 的信';
+ modal('把这条记录收走吗？','<p class="answer-note">'+esc((row.date?fmt(row.date)+' · ':'')+summary)+'</p>'+
+  '<p class="form-help">'+linked+'移除会同步到两台设备，无法直接撤销。重要的回忆可以先导出保存。</p>'+
+  '<div class="form-actions"><button class="outline" id="keep-item">留下它</button><button class="primary" id="confirm-remove">确认移除</button></div>');
+ $('#keep-item').onclick=close;
+ const button=$('#confirm-remove'),dialog=$('#modal');
+ button.onclick=async()=>{
+  if(button.disabled)return;
+  button.disabled=true;
+  dialog.dataset.busy='1';
+  try{
+   if(key==='photos'){
+    await api('/api/photos/'+encodeURIComponent(id),{method:'DELETE'});
+    await refreshNow();
+   }else await mutate(kind,payload);
+   if(!button.isConnected)return;
+   dialog.dataset.busy='0';
+   close();
+   toast('已同步移除');
+  }catch(err){
+   if(!button.isConnected)return;
+   if(err.status===409){
+    const refreshed=await refreshNow().then(()=>true,()=>false);
+    if(!button.isConnected)return;
+    dialog.dataset.busy='0';
+    close();
+    toast(refreshed?'记录已有变化，已停止移除。请核对最新内容。':'移除未完成，请重新连接后核对记录。');
+   }else if(!err.stale)toast(err.message);
+  }finally{
+   if(button.isConnected)dialog.dataset.busy='0';
+   button.disabled=false;
+  }
+ };
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');
+ if(!b)return;
+ if(b.hasAttribute('data-upload'))return addPhoto();
+ if(b.dataset.viewPhoto)return viewPhoto(b.dataset.viewPhoto);
+ if(b.dataset.editAnniversary)return LittleDaysDashboard.editDate(b.dataset.editAnniversary);
+ if(b.dataset.toggleWish){
+  if(!needReady())return;
+  const w=state.wishes.find(x=>x.id===b.dataset.toggleWish);
+  if(!w)return;
+  b.disabled=true;
+  try{await mutate('wish.toggle',{id:w.id,done:!w.done})}
+  catch(err){if(!err.stale)toast(err.message)}
+  finally{b.disabled=false}
+  return;
+ }
+ for(const [attr,kind] of [['removeStory','story.remove'],['removePhoto','photo.remove'],['removeWish','wish.remove'],['removeLetter','letter.remove'],['removeAnniversary','anniversary.remove']]){
+  if(b.dataset[attr]&&needReady())return confirmRemoval(kind,b.dataset[attr]);
+ }
+});
 async function blobData(blob){return new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=fail;r.readAsDataURL(blob)})}
 function fullBackupInfo(){
  if(!needReady()||!requestModalClose())return;

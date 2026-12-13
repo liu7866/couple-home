@@ -62,17 +62,62 @@
   };
   $('#desktop-more').onclick = () => $('#mobile-more').click();
 
+  function openCalendar(day) {
+    if (!needReady() || !showCalendarDate(day)) return;
+    const generation=sessionGeneration;
+    function focusDay() {
+      if (!ready || generation!==sessionGeneration || document.body.dataset.roomPage!=='together') return;
+      const target=$('[data-calendar-date][aria-pressed="true"]') || $('#calendar-jump');
+      target.focus({preventScroll:true});
+      $('.calendar-card').scrollIntoView({block:'start'});
+    }
+    if (document.body.dataset.roomPage==='together') focusDay();
+    else {
+      window.addEventListener('little-days-page-change',focusDay,{once:true});
+      location.hash='/together';
+    }
+  }
+
+  function editDate(id, initialDate) {
+    if (!needReady()) return;
+    if (id === 'start') return editSettings();
+    const row = id && state.anniversaries.find(item => item.id === id);
+    if (id && !row) return toast('这条纪念日已移除。');
+    const expected = row && { title: row.title, date: row.date };
+    const fromCalendar = document.body.dataset.roomPage === 'together';
+    modal(id ? '编辑纪念日' : '添加一个值得期待的日子');
+    form(field('纪念日名称', 'title', 'text', row?.title || '', 'required maxlength="30" placeholder="你的生日 / 第一次牵手"') +
+      field('最初的日期', 'date', 'date', row?.date || initialDate || today(), 'required min="0001-01-01" max="9999-12-31"') +
+      '<p class="form-help">从这一天起，每年都会出现在双人日历。2 月 29 日在平年显示为 2 月 28 日。</p>', async data => {
+      const fields = Object.fromEntries(data);
+      if (id) await mutate('anniversary.edit', {id, expected, ...fields});
+      else await mutate('anniversary.add', {id:uid(), ...fields});
+      if (fromCalendar) {
+        const occurrence = annualOccurrence(fields.date, Number(calendarView.slice(0,4)));
+        showCalendarDate(occurrence || fields.date);
+      }
+      close();
+      toast(id ? '已更新两个人的纪念日 ♡' : '重要的日子，记住了 ♡');
+    });
+    $('#active-form button[type="submit"]').textContent = id ? '保存修改' : '加入纪念日';
+    $('#active-form input[name="title"]').focus();
+  }
+
   function drawDates() {
     const items = upcomingAnniversaries();
-    renderContent('#anniversary-list', items.map(row =>
-      '<article><div><strong>' + esc(row.title) + '</strong><small>' + fmt(row.original) +
-      ' 起 · 下次 ' + fmt(row.date) + '</small></div><span>' +
-      (row.days ? row.days + ' 天后' : '今天') + '</span>' +
-      (row.id === 'start' ? '<button class="text-button" id="change-start">修改</button>' :
-        '<button class="remove" data-remove-anniversary="' + esc(row.id) + '" aria-label="移除' + esc(row.title) + '">移除</button>') +
-      '</article>').join('') || '<p class="form-help">把生日、第一次见面等重要日子记在这里。</p>');
-    if ($('#change-start')) $('#change-start').onclick = editSettings;
+    renderContent('#anniversary-list', items.map(row => {
+      const id = esc(row.id), title = esc(row.title);
+      return '<article><div><strong>' + title + '</strong><small>' + esc(fmt(row.original)) +
+        ' 起 · 下次 ' + esc(fmt(row.date)) + '</small></div><span>' +
+        (row.days ? row.days + ' 天后' : '今天') + '</span>' +
+        '<div class="date-actions"><button type="button" class="text-button" data-edit-anniversary="' +
+        id + '" aria-label="编辑' + title + '">编辑</button>' +
+        (id === 'start' ? '' : '<button class="remove" data-remove-anniversary="' + id + '" aria-label="移除' + title + '">移除</button>') +
+        '</div></article>';
+    }).join('') || '<p class="form-help">把生日、第一次见面等重要日子记在这里。</p>');
   }
+  $('#calendar-annual').onclick = () => editDate('', calendarSelected ||
+    (calendarView === today().slice(0,7) ? today() : calendarView + '-01'));
   $('#all-anniversaries').onclick = () => {
     if (!needReady()) return;
     modal('全部纪念日', '<button class="outline" id="another-date">＋ 添加纪念日</button><div id="anniversary-list"></div>');
@@ -188,6 +233,6 @@
     }, { passive: true });
   }
 
-  root.LittleDaysDashboard = { render, bindSwipe, settings, clearCover, chooseCover };
+  root.LittleDaysDashboard = { render, bindSwipe, settings, clearCover, chooseCover, editDate, openCalendar };
   render();
 })(globalThis);

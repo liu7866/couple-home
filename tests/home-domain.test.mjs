@@ -132,6 +132,118 @@ test('changing wish text can coexist with marking complete but never overwrites 
  assert.throws(()=>applyOperation(s,op('letter.edit',edit),alice,now),HomeError);
 });
 
+test('anniversary edits preserve IDs and unrelated writes, and reject stale edits and removals',()=>{
+ const id=crypto.randomUUID(),expected={title:'第一次旅行',date:'2024-02-29'};
+ const original=applyOperation(initialState(now),op('anniversary.add',{id,...expected}),alice,now);
+ const active=applyOperation(original,op('mood',{mood:'平静'}),alice,now);
+ const next={title:'海边旅行',date:'2024-03-01'};
+ const edited=applyOperation(active,op('anniversary.edit',{id,expected,...next,title:' 海边旅行 '}),bob,now);
+ assert.deepEqual(edited.anniversaries,[{id,...next}]);
+ assert.deepEqual(edited.moods,active.moods);
+ // A full restore recreates record IDs during import.
+ assert.deepEqual(restoreState(edited,alice,now).anniversaries.map(({title,date})=>({title,date})),[next]);
+ for(const stale of [expected,{...next,date:expected.date},{...next,title:expected.title}]){
+   for(const kind of ['anniversary.edit','anniversary.remove']){
+     assert.throws(()=>applyOperation(edited,op(kind,{id,expected:stale,...expected}),alice,now),e=>e.status===409);
+   }
+ }
+ const removed=applyOperation(edited,op('anniversary.remove',{id,expected:next}),alice,now);
+ assert.deepEqual(removed.anniversaries,[]);
+ assert.throws(()=>applyOperation(removed,op('anniversary.edit',{id,expected:next,...expected}),bob,now),e=>e.status===409);
+ assert.deepEqual(applyOperation(edited,op('anniversary.remove',{id}),alice,now).anniversaries,[]);
+});
+
+test('anniversary edits require original details and valid new values, including leap days',()=>{
+ const id=crypto.randomUUID(),expected={title:'第一次见面',date:'2024-02-29'};
+ const home=applyOperation(initialState(now),op('anniversary.add',{id,...expected}),alice,now);
+ const edit=patch=>applyOperation(home,op('anniversary.edit',{id,...expected,expected,...patch}),alice,now);
+ for(const patch of [{expected:undefined},{expected:null},{expected:{title:expected.title}},
+   {date:'2025-02-29'},{title:' '},{title:'长'.repeat(31)},{id:'start'}]){
+   assert.throws(()=>edit(patch),e=>e.status===400);
+ }
+ assert.throws(()=>applyOperation(home,op('anniversary.remove',{id,expected:{}}),alice,now),e=>e.status===400);
+ assert.throws(()=>applyOperation(home,op('anniversary.add',{id,...expected}),alice,now),e=>e.status===400);
+ assert.equal(edit({date:'2028-02-29'}).anniversaries[0].date,'2028-02-29');
+});
+
+test('a pending story deletion checks the visible text and the set of linked date ideas',()=>{
+ const id=crypto.randomUUID(),ideaId=crypto.randomUUID(),otherId=crypto.randomUUID();
+ const story={date:'2026-01-01',title:'元旦',text:'去看星星'};
+ const remove=(home,expected)=>applyOperation(home,op('story.remove',{id,expected}),alice,now);
+ let home=applyOperation(initialState(now),op('story.add',{id,...story}),alice,now);
+ for(const idea of [ideaId,otherId])home=applyOperation(home,op('idea.add',{id:idea,text:'出发'}),bob,now);
+ const linked=applyOperation(home,op('idea.done',{id:ideaId,storyId:id}),bob,now);
+ const expected={...story,links:[ideaId]};
+ assert.throws(()=>remove(linked,{...story,links:[]}),e=>e.status===409);
+ assert.throws(()=>remove(linked,{...story,links:[otherId]}),e=>e.status===409);
+ assert.throws(()=>remove(linked,{links:[ideaId]}),e=>e.status===400);
+ for(const change of [{title:'新年'},{date:'2026-01-02'},{text:'一起去看星星'}]){
+   const updated=applyOperation(linked,op('story.edit',{id,expected:story,...story,...change}),bob,now);
+   assert.throws(()=>remove(updated,expected),e=>e.status===409);
+   assert.equal(updated.dateIdeas[0].storyId,id);
+ }
+ const detached=applyOperation(linked,op('idea.done',{id:ideaId}),bob,now);
+ assert.throws(()=>remove(detached,expected),e=>e.status===409);
+ const both=applyOperation(linked,op('idea.done',{id:otherId,storyId:id}),bob,now);
+ const removed=remove(both,{...story,links:[otherId,ideaId].sort()});
+ assert.deepEqual(removed.stories,[]);
+ assert.ok(removed.dateIdeas.every(idea=>idea.done&&idea.storyId===''));
+});
+
+test('a pending wish deletion detects both text changes and completion, and accepts legacy requests',()=>{
+ const id=crypto.randomUUID(),expected={text:'看日出',done:false};
+ const home=applyOperation(initialState(now),op('wish.add',{id,text:expected.text}),alice,now);
+ const remove=(state,expected)=>applyOperation(state,op('wish.remove',{id,expected}),alice,now);
+ const done=applyOperation(home,op('wish.toggle',{id,done:true}),bob,now);
+ const changed=applyOperation(home,op('wish.edit',{id,expected,text:'看日落'}),bob,now);
+ for(const stale of [done,changed])assert.throws(()=>remove(stale,expected),e=>e.status===409);
+ for(const invalid of [null,{text:expected.text},{...expected,done:'false'}]){
+   assert.throws(()=>remove(home,invalid),e=>e.status===400);
+ }
+ assert.deepEqual(remove(done,{...expected,done:true}).wishes,[]);
+ assert.deepEqual(remove(changed).wishes,[]);
+});
+
+test('updating a date idea checks completion and both links without resetting its original completion time',()=>{
+ const id=crypto.randomUUID(),storyId=crypto.randomUUID(),photoId=crypto.randomUUID();
+ const partner={...bob,photoIds:[photoId]},expected={done:false,storyId:'',photoId:''};
+ let home=applyOperation(initialState(now),op('idea.add',{id,text:'逛书店'}),alice,now);
+ home=applyOperation(home,op('story.add',{id:storyId,date:'2026-03-03',title:'书店',text:'新书'}),alice,now);
+ const update=(state,expected,links={})=>applyOperation(state,op('idea.done',{id,expected,...links}),partner,now+10);
+ const done=applyOperation(home,op('idea.done',{id}),alice,now);
+ assert.throws(()=>update(done,expected),e=>e.status===409);
+ const linked=update(done,{...expected,done:true},{storyId,photoId});
+ assert.equal(linked.dateIdeas[0].completedAt,now);
+ const snapshot={done:true,storyId,photoId};
+ for(const stale of [{...snapshot,photoId:''},{...snapshot,storyId:''}]){
+   assert.throws(()=>update(linked,stale),e=>e.status===409);
+ }
+ for(const invalid of [null,{done:false},{...expected,done:0},{...expected,photoId:null}]){
+   assert.throws(()=>update(home,invalid),e=>e.status===400);
+ }
+ const removed=applyOperation(linked,op('story.remove',{id:storyId}),alice,now);
+ assert.throws(()=>update(removed,snapshot),e=>e.status===409);
+ const detached=update(linked,snapshot);
+ assert.deepEqual(detached.dateIdeas,[{...linked.dateIdeas[0],storyId:'',photoId:''}]);
+});
+
+test('room decoration compares the theme and unordered item set independently of pet care',()=>{
+ const home=initialState(now);home.pet.xp=100;
+ const room={theme:'rose',items:['cushion','plant']};
+ const decorated=applyOperation(home,op('room.decorate',room),alice,now);
+ const cared=applyOperation(decorated,op('pet.care',{action:'feed'}),alice,now+10);
+ const next={theme:'sage',items:['rug']};
+ const update=expected=>applyOperation(cared,op('room.decorate',{...next,expected}),bob,now+20);
+ for(const stale of [{...room,theme:'cream'},{...room,items:['plant']},{...room,items:['plant','rug']}]){
+   assert.throws(()=>update(stale),e=>e.status===409);
+ }
+ for(const invalid of [null,{}, {theme:'rose'}, {...room,items:['plant','plant']}]){
+   assert.throws(()=>update(invalid),e=>e.status===400);
+ }
+ const changed=update({...room,items:['plant','cushion']});
+ assert.deepEqual(changed.pet,{...cared.pet,room:next});
+});
+
 test('timed letters never return text before the agreed shared date',()=>{
  let s=applyOperation(initialState(now),op('letter.add',{id:crypto.randomUUID(),author:'A',text:'a secret for tomorrow',openDate:'2026-10-25'}),alice,now);
  const sealed=publicState(s,now);assert.equal(sealed.letters[0].text,'');assert.equal(sealed.letters[0].locked,true);

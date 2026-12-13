@@ -124,12 +124,11 @@ test('calendar uses the viewed month by default and follows the saved event date
   let submit, refreshed = false;
   Object.assign(context, {
     calendarView:'2027-02', calendarSelected:'', needReady:()=>true, modal(){}, close(){}, toast(){},
-    uid:()=> 'event', mutate:async()=>{}, renderSharedCalendar(){ refreshed=true; },
+    uid:()=> 'event', esc:String, mutate:async()=>{}, renderSharedCalendar(){ refreshed=true; },
     field:(label,key,type,value) => { if(key==='date')assert.equal(value,'2027-02-01'); return ''; },
     form:(html, action)=> {submit = action;},
   });
-  const start = features.indexOf("$('#add-calendar').onclick=");
-  vm.runInContext(features.slice(start,features.indexOf('})};',start)+4),context);
+  vm.runInContext(features.slice(features.indexOf('function showCalendarDate('),features.indexOf("$('#add-coupon').onclick")),context);
   get('#add-calendar').click();
   await submit(new Map([['date','2027-03-20']]));
   assert.ok(refreshed);
@@ -166,4 +165,25 @@ test('a blocked storage API keeps the current cover in memory and allows restori
  get('#original-cover').click();
  assert.equal(get('#hero-cover').hidden,true);
  assert.equal(get('#hero-cover').src,undefined);
+});
+
+test('anniversary editor keeps the original date on a sync and refocuses the displayed year',async()=>{
+ const {api,context,get}=fixture('2026-12-12');
+ const row={id:'anniv-001',date:'2024-02-29',title:'夜游'};
+ let saved,submit,selected;
+ context.state.anniversaries.push(row);
+ get('body').dataset.roomPage='together';
+ get('#active-form input[name="title"]').focus=()=>{};
+ Object.assign(context,{calendarView:'2027-02',needReady:()=>true,modal(){},close(){},toast(){},
+   field:()=>'',form:(_,handler)=>{submit=handler;},mutate:(kind,data)=>{saved=structuredClone({kind,data});},
+   showCalendarDate:value=>{selected=value;},
+ });
+ api.editDate(row.id);
+ row.title='已改';
+ await submit(new Map([['title','散步'],['date','2024-02-29']]));
+ assert.equal(saved.kind,'anniversary.edit');
+ assert.equal(saved.data.expected.title,'夜游');
+ assert.equal(saved.data.expected.date,'2024-02-29');
+ assert.equal(saved.data.title,'散步');
+ assert.equal(selected,'2027-02-28');
 });

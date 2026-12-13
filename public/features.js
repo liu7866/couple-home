@@ -17,7 +17,101 @@ function renderTogether(){
  if(!$('#memory-month').value)$('#memory-month').value=today().slice(0,7);$('#memory-month').max=today().slice(0,7);
  renderBookContents();
 }
-function renderSharedCalendar(){$('#calendar-all').hidden=!calendarSelected;const [year,month]=calendarView.split('-').map(Number),offset=(new Date(Date.UTC(year,month-1,1)).getUTCDay()+6)%7,days=new Date(Date.UTC(year,month,0)).getUTCDate();$('#calendar-month').textContent=`${year} 年 ${month} 月`;const events=state.calendar||[];renderContent('#calendar-grid',['一','二','三','四','五','六','日'].map(x=>`<span class="calendar-weekday">${x}</span>`).join('')+Array.from({length:offset},()=>'<span></span>').join('')+Array.from({length:days},(_,i)=>{const day=calendarView+'-'+String(i+1).padStart(2,'0'),matches=events.filter(e=>e.date===day);return`<button class="calendar-day ${day===today()?'is-today':''} ${day===calendarSelected?'selected':''}" data-calendar-date="${day}" aria-pressed="${day===calendarSelected}" aria-label="${day}${matches.length?'，'+matches.length+'项约定':''}">${i+1}${matches.length?'<i></i>':''}</button>`}).join(''));document.querySelectorAll('[data-calendar-date]').forEach(b=>b.onclick=()=>{calendarSelected=b.dataset.calendarDate;renderSharedCalendar();$(`[data-calendar-date="${calendarSelected}"]`)?.focus({preventScroll:true})});const selected=events.filter(e=>calendarSelected?e.date===calendarSelected:e.date.startsWith(calendarView)).sort((a,b)=>a.date.localeCompare(b.date));renderContent('#calendar-events',(calendarSelected?`<small>${esc(calendarSelected)} 的约定</small>`:'')+(selected.length?selected.map(e=>`<div class="compact-row"><span><strong>${esc(e.title)}</strong><small>${esc(e.date)} · ${{meet:'相见',date:'约会',birthday:'生日',other:'日常'}[e.type]}${e.note?' · '+esc(e.note):''}</small></span><button class="remove" data-remove-event="${esc(e.id)}" aria-label="移除${esc(e.title)}">×</button></div>`).join(''):`<p class="form-help">${calendarSelected?'这一天还留着空白，写下一个期待吧。':'这个月还没有约定，写下一个期待吧。'}</p>`));document.querySelectorAll('[data-remove-event]').forEach(b=>b.onclick=async()=>{if(!confirm('移除这条日程吗？'))return;try{await mutate('calendar.remove',{id:b.dataset.removeEvent})}catch(e){toast(e.message)}})}
+// Reflect the same yearly dates as the dashboard without storing duplicates
+// or counting them towards the 300 one-off appointments.
+function calendarEntries(month) {
+ const rows = (state.calendar || []).filter(row => row.date.startsWith(month)).map(row => ({...row, annual:false}));
+ const anniversaries = [...(state.anniversaries || [])];
+ if (state.start) anniversaries.push({ id:'start', title:'我们的恋爱纪念日', date:state.start });
+ const year = Number(month.slice(0,4));
+ for (const row of anniversaries) {
+  const date = annualOccurrence(row.date, year);
+  if (date.startsWith(month)) rows.push({ id:row.id, date, title:row.title, note:'', annual:true });
+ }
+ return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function calendarEventRow(row) {
+ const id = esc(row.id), title = esc(row.title);
+ const kind = row.annual ? '每年 · 纪念日' : {meet:'相见',date:'约会',birthday:'生日',other:'日常'}[row.type];
+ const actions = row.annual
+  ? `<button type="button" class="text-button" data-calendar-annual="${id}" aria-label="修改纪念日「${title}」">修改</button>`
+  : `<button type="button" class="text-button" data-edit-event="${id}" aria-label="编辑约定「${title}」">编辑</button>
+    <button type="button" class="remove" data-remove-event="${id}" aria-label="移除约定「${title}」">移除</button>`;
+ return `<div class="compact-row calendar-row${row.annual ? ' calendar-annual' : ''}">
+   <span><strong>${title}</strong><small>${esc(row.date)} · ${kind}${row.note ? ' · ' + esc(row.note) : ''}</small></span>
+   <div class="calendar-actions">${actions}</div></div>`;
+}
+
+function renderSharedCalendar() {
+ const [year, month] = calendarView.split('-').map(Number);
+ const first = new Date(calendarView + '-01T00:00:00Z');
+ const offset = (first.getUTCDay() + 6) % 7;
+ first.setUTCMonth(month, 0);
+ const days = first.getUTCDate(), now = today();
+ $('#calendar-all').hidden = !calendarSelected;
+ $('#calendar-month').textContent = `${year} 年 ${month} 月`;
+ $('#calendar-prev').disabled = calendarView <= '0001-01';
+ $('#calendar-next').disabled = calendarView >= '9999-12';
+ const picker = $('#calendar-jump');
+ if (picker && picker.dataset.month !== calendarView) {
+  picker.value = calendarView;
+  picker.dataset.month = calendarView;
+ }
+ const events = calendarEntries(calendarView);
+ const counts = new Map();
+ for (const event of events) {
+  const count = counts.get(event.date) || {once:0, annual:0};
+  count[event.annual ? 'annual' : 'once']++;
+  counts.set(event.date, count);
+ }
+ const grid = ['一','二','三','四','五','六','日'].map(x => `<span class="calendar-weekday">${x}</span>`).join('') +
+  '<span></span>'.repeat(offset) +
+  Array.from({length:days}, (_, i) => {
+   const day = calendarView + '-' + String(i + 1).padStart(2, '0');
+   const {once, annual} = counts.get(day) || {};
+   const classes = ['calendar-day', now === day && 'is-today', day === calendarSelected && 'selected',
+    once && 'has-event', annual && 'has-annual'].filter(Boolean).join(' ');
+   const label = day + (once ? '，' + once + '项约定' : '') + (annual ? '，' + annual + '个纪念日' : '');
+   return `<button class="${classes}" type="button" data-calendar-date="${day}" aria-pressed="${day === calendarSelected}"
+    ${now === day ? 'aria-current="date"' : ''} aria-label="${label}">${i + 1}${once ? '<i class="event-mark"></i>' : ''}${annual ? '<i class="annual-mark"></i>' : ''}</button>`;
+  }).join('');
+ renderContent('#calendar-grid', grid);
+ document.querySelectorAll('[data-calendar-date]').forEach(button => button.onclick = () => {
+  showCalendarDate(button.dataset.calendarDate);
+  $(`[data-calendar-date="${calendarSelected}"]`)?.focus({preventScroll:true});
+ });
+ const selected = calendarSelected ? events.filter(event => event.date === calendarSelected) : events;
+ const empty = calendarSelected ? '这一天还留着空白，写下一个期待吧。' : '这个月还没有约定，写下一个期待吧。';
+ renderContent('#calendar-events', (calendarSelected ? `<small>${esc(calendarSelected)} 的约定</small>` : '') +
+  (selected.length ? selected.map(calendarEventRow).join('') : `<p class="form-help">${empty}</p>`));
+ document.querySelectorAll('[data-calendar-annual]').forEach(button => button.onclick = () => {
+  const id = button.dataset.calendarAnnual;
+  if (id === 'start') editSettings();
+  else LittleDaysDashboard.editDate(id);
+ });
+ const byId = new Map(selected.filter(row => !row.annual).map(row => [row.id, row]));
+ document.querySelectorAll('[data-edit-event]').forEach(button => button.onclick = () => {
+  calendarForm(byId.get(button.dataset.editEvent));
+ });
+ document.querySelectorAll('[data-remove-event]').forEach(button => button.onclick = async () => {
+  const event = byId.get(button.dataset.removeEvent);
+  if (!event || !needReady() || !confirm('要从两个人的日历中移除「' + event.title + '」吗？')) return;
+  button.disabled = true;
+  try {
+   await mutate('calendar.remove', {id:event.id, expected:calendarSnapshot(event)});
+   toast('已移除这条约定。');
+  } catch (error) {
+   if (error.status===409) {
+    const generation=sessionGeneration;
+    await refreshNow().catch(()=>{});
+    if (generation===sessionGeneration) toast('约定已有变化，已停止移除。请核对最新内容。');
+   } else if (!error.stale) toast(error.message);
+  } finally {
+   button.disabled = false;
+  }
+ });
+}
 function answerDaily(day=state.dailyPrompt?.day||today()){if(!needReady())return;const question=state.daily?.[day]?.question||state.dailyPrompt?.question||'今天想分享什么？';modal(day===today()?'今天，也想多了解你一点':'补上那天，想对你说的话');form(`<p class="form-help">${esc(day)} · ${esc(question)}<br>${DAILY_HINT}</p><label class="form-field">我的答案<textarea name="answer" required maxlength="1000">${esc(state.daily?.[day]?.answers?.[me.slot]?.text||'')}</textarea></label>`,async d=>{await mutate('daily.answer',{day,answer:d.get('answer')});close();toast('答案已收藏，等两颗心一起打开 ♡')})}
 $('#answer-daily').onclick=()=>answerDaily();
 $('#daily-history').onclick=()=>{if(!needReady())return;modal('慢慢了解你的每一天',Object.entries(state.daily||{}).sort(([a],[b])=>b.localeCompare(a)).map(([day,row])=>`<article class="answer-note"><small>${esc(day)}</small><h4>${esc(row.question)}</h4>${row.revealed?[1,2].map(k=>`<p><strong>${esc(state.names[k-1])}：</strong>${esc(row.answers[k]?.text)}</p>`).join(''):`<p>${row.answers[me.slot]?'我的答案：'+esc(row.answers[me.slot].text):'你还没有留下答案。'}</p><small>双方回答后，会一起打开。</small>`}${!row.revealed&&!row.answers[me.slot]?`<button class="text-button" data-answer-day="${esc(day)}">补上我的答案 →</button>`:''}</article>`).join('')||'<p class="form-help">从今天的一问一答开始。</p>');document.querySelectorAll('[data-answer-day]').forEach(b=>b.onclick=()=>{close();answerDaily(b.dataset.answerDay)})};
@@ -25,15 +119,62 @@ function allSharedIdeas(){if(!needReady())return;modal('灵感罐里的每一次
 $('#all-shared-ideas').onclick=allSharedIdeas;
 $('#add-shared-idea').onclick=()=>{if(!needReady())return;modal('往灵感罐里，放一点期待');form(field('下次想一起做什么？','text','text','','required maxlength="150" placeholder="一起逛一家从未去过的小书店"'),async d=>{await mutate('idea.add',{id:uid(),text:d.get('text')});close();toast('一个新的期待，放进罐子了 ♡')})};
 $('#draw-shared-idea').onclick=async()=>{if(!needReady())return;try{await mutate('idea.draw',{});toast('就选这一个，一起去吧 ♡')}catch(e){toast(e.message)}};
-function finishIdea(id){const idea=state.dateIdeas.find(x=>x.id===id);if(!idea)return;modal('把约会变成一段回忆');form('<p class="form-help">先在故事或相册里收藏这次约会，再在这里关联；也可以先标记完成。</p><label class="form-field">关联故事<select name="storyId"><option value="">暂不关联</option>'+state.stories.map(x=>`<option value="${esc(x.id)}" ${x.id===idea.storyId?'selected':''}>${esc(x.title)}</option>`).join('')+'</select></label><label class="form-field">关联照片<select name="photoId"><option value="">暂不关联</option>'+state.photos.map(x=>`<option value="${esc(x.id)}" ${x.id===idea.photoId?'selected':''}>${esc(x.caption||'一张合照')}</option>`).join('')+'</select></label>',async d=>{const payload={id};for(const key of['storyId','photoId'])if(d.get(key))payload[key]=d.get(key);await mutate('idea.done',payload);close();toast(idea.done?'回忆关联已更新 ♡':'又一起完成了一件小事 ♡')})}
-for(const [selector,diff]of [['#calendar-prev',-1],['#calendar-next',1]])$(selector).onclick=()=>{calendarView=adjacentMonth(calendarView,diff);calendarSelected='';renderSharedCalendar()};
-$('#calendar-today').onclick=()=>{calendarView=today().slice(0,7);calendarSelected=today();renderSharedCalendar()};
-$('#calendar-all').onclick=()=>{calendarSelected='';renderSharedCalendar()};
-$('#add-calendar').onclick=()=>{if(!needReady())return;modal('把下一次期待，写进日历');form(field('约定的名字','title','text','','required maxlength="60"')+field('日期','date','date',calendarSelected||(calendarView===today().slice(0,7)?today():calendarView+'-01'),'required')+'<label class="form-field">这是什么日子？<select name="type"><option value="meet">下一次相见</option><option value="date">约会</option><option value="birthday">生日</option><option value="other">日常小约定</option></select></label>'+field('想补充的话','note','text','','maxlength="500"'),async d=>{await mutate('calendar.add',{id:uid(),...Object.fromEntries(d)});
- calendarSelected=d.get('date');
- calendarView=calendarSelected.slice(0,7);
+function finishIdea(id){const idea=state.dateIdeas.find(x=>x.id===id);if(!idea)return;
+ const expected={done:idea.done,storyId:idea.storyId||'',photoId:idea.photoId||''};
+ modal('把约会变成一段回忆');form('<p class="form-help">先在故事或相册里收藏这次约会，再在这里关联；也可以先标记完成。</p><label class="form-field">关联故事<select name="storyId"><option value="">暂不关联</option>'+state.stories.map(x=>`<option value="${esc(x.id)}" ${x.id===idea.storyId?'selected':''}>${esc(x.title)}</option>`).join('')+'</select></label><label class="form-field">关联照片<select name="photoId"><option value="">暂不关联</option>'+state.photos.map(x=>`<option value="${esc(x.id)}" ${x.id===idea.photoId?'selected':''}>${esc(x.caption||'一张合照')}</option>`).join('')+'</select></label>',async d=>{const payload={id,expected};for(const key of['storyId','photoId'])if(d.get(key))payload[key]=d.get(key);await mutate('idea.done',payload);close();toast(idea.done?'回忆关联已更新 ♡':'又一起完成了一件小事 ♡')})}
+function showCalendarDate(value) {
+ const month = value.slice(0,7);
+ const date = value.length === 7 ? value + '-01' : value;
+ const parsed = new Date(date + 'T00:00:00Z');
+ if (![7,10].includes(value.length) || !/^\d{4}-(0[1-9]|1[0-2])-\d\d$/.test(date) || month < '0001-01' ||
+  !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date) return false;
+ calendarView = month;
+ calendarSelected = value.length === 7 ? '' : date;
  renderSharedCalendar();
- close();toast('这一份期待，两个人都能看见 ♡')})};
+ return true;
+}
+
+function calendarSnapshot({title, date, type, note}) {
+ return {title, date, type, note:note || ''};
+}
+
+function calendarForm(event) {
+ if (!needReady()) return;
+ const id = event?.id, expected = event && calendarSnapshot(event);
+ const date = event?.date || calendarSelected || (calendarView === today().slice(0,7) ? today() : calendarView + '-01');
+ const types = {meet:'下一次相见', date:'约会', birthday:'生日', other:'日常小约定'};
+ const options = Object.entries(types).map(([type, label]) =>
+  `<option value="${type}" ${event?.type === type ? 'selected' : ''}>${label}</option>`).join('');
+ modal(event ? '修改这次约定' : '把下一次期待，写进日历');
+ form(field('约定的名字', 'title', 'text', event?.title || '', 'required maxlength="60"') +
+  field('日期', 'date', 'date', date, 'required min="0001-01-01" max="9999-12-31"') +
+  `<label class="form-field">这是什么日子？<select name="type">${options}</select></label>
+   <label class="form-field">想补充的话<textarea name="note" maxlength="500">${esc(event?.note || '')}</textarea></label>
+   <p class="form-help">约定只记当日。每年都想庆祝的日子，可在日历下方添加纪念日。</p>`,
+ async data => {
+  const fields = Object.fromEntries(data);
+  if (event) await mutate('calendar.edit', {id, expected, ...fields});
+  else await mutate('calendar.add', {id:uid(), ...fields});
+  showCalendarDate(fields.date);
+  close();
+  toast(event ? '已更新两个人的约定 ♡' : '这一份期待，两个人都能看见 ♡');
+ });
+ $('#active-form button[type="submit"]').textContent=event?'保存修改':'加入日历';
+}
+
+for (const [selector, diff] of [['#calendar-prev', -1], ['#calendar-next', 1]]) {
+ $(selector).onclick = () => showCalendarDate(adjacentMonth(calendarView, diff));
+}
+$('#calendar-today').onclick = () => showCalendarDate(today());
+$('#calendar-all').onclick = () => showCalendarDate(calendarView);
+const monthPicker = $('#calendar-jump');
+if (monthPicker) monthPicker.onchange = () => {
+ if (monthPicker.value.length !== 7 || !showCalendarDate(monthPicker.value)) {
+  monthPicker.value = calendarView;
+  toast('请选择有效月份。');
+ }
+};
+$('#add-calendar').onclick = () => calendarForm();
 $('#add-coupon').onclick=()=>{if(!needReady())return;modal('做一张，只送给你的小券');form(field('小券的名字','title','text','','required maxlength="40" placeholder="一个长长的拥抱券"')+'<label class="form-field">怎么兑现这份心意？<textarea name="note" maxlength="300" placeholder="等你愿意的时候，我们一起兑现。"></textarea></label><p class="form-help">送给另一位成员。对方领取后，由送出的人确认兑现；不涉及付费或金钱交易。</p>',async d=>{await mutate('coupon.add',{id:uid(),...Object.fromEntries(d)});close();toast('这份心意，已经送到小屋里 ♡')})};
 $('#edit-corner').onclick=()=>{if(!needReady())return;const c=state.corners?.[me.slot]||{};modal('让对方更懂我的小习惯');form('<p class="form-help">这个档案两个人都能看见，但只有你能编辑自己的那一份。</p>'+field('希望对方怎样叫我','nickname','text',c.nickname||state.names[me.slot-1],'required maxlength="30"')+field('喜欢的食物或口味','food','text',c.food||'','maxlength="200"')+field('忌口和希望被照顾的习惯','avoid','text',c.avoid||'','maxlength="200"')+'<label class="form-field">想收到的小惊喜<textarea name="surprise" maxlength="500">'+esc(c.surprise||'')+'</textarea></label>',async d=>{await mutate('corner.save',Object.fromEntries(d));close();toast('谢谢你，把这些小习惯告诉我 ♡')})};
 let roomPreview=null;
@@ -46,16 +187,19 @@ function renderPetRoom(room){
  renderPet();
 }
 $('#decorate-room').onclick=()=>{
- if(!needReady())return;const room=state.pet.room||{theme:'cream',items:['cushion']};modal('慢慢布置，一个暖暖的小窝');
- form('<div id="decor-preview" class="pet-room-scene" aria-label="小屋实时预览"></div><label class="form-field">小窝的颜色<select name="theme">'+[['cream','奶油色的午后'],['rose','蜜桃色的晚霞'],['sage','抹茶色的清晨']].map(([value,name])=>`<option value="${value}" ${value===room.theme?'selected':''}>${name}</option>`).join('')+'</select></label><div class="decor-picker">'+ROOM_DECOR.map(([id,name,icon,xp])=>`<label><input name="item" value="${id}" type="checkbox" ${room.items.includes(id)?'checked':''} ${state.pet.xp<xp?'disabled':''}><span>${icon} ${name}<small>${state.pet.xp<xp?'成长值 '+xp+' 解锁':'已解锁'}</small></span></label>`).join('')+'</div><p class="form-help">勾选装饰和切换颜色会实时预览，保存后同步给对方。达到成长值门槛即可解锁，不扣成长值、不收费。</p>',async d=>{await mutate('room.decorate',{theme:d.get('theme'),items:d.getAll('item')});close();toast('小窝又多了一点你们的温柔 ♡')});
+ if(!needReady())return;const room=state.pet.room||{theme:'cream',items:['cushion']};
+ const expected={theme:room.theme,items:[...room.items]};
+ modal('慢慢布置，一个暖暖的小窝');
+ form('<div id="decor-preview" class="pet-room-scene" aria-label="小屋实时预览"></div><label class="form-field">小窝的颜色<select name="theme">'+[['cream','奶油色的午后'],['rose','蜜桃色的晚霞'],['sage','抹茶色的清晨']].map(([value,name])=>`<option value="${value}" ${value===room.theme?'selected':''}>${name}</option>`).join('')+'</select></label><div class="decor-picker">'+ROOM_DECOR.map(([id,name,icon,xp])=>`<label><input name="item" value="${id}" type="checkbox" ${room.items.includes(id)?'checked':''} ${state.pet.xp<xp?'disabled':''}><span>${icon} ${name}<small>${state.pet.xp<xp?'成长值 '+xp+' 解锁':'已解锁'}</small></span></label>`).join('')+'</div><p class="form-help">勾选装饰和切换颜色会实时预览，保存后同步给对方。达到成长值门槛即可解锁，不扣成长值、不收费。</p>',async d=>{await mutate('room.decorate',{expected,theme:d.get('theme'),items:d.getAll('item')});close();toast('小窝又多了一点你们的温柔 ♡')});
  const preview=()=>{const data=new FormData($('#active-form'));roomPreview={theme:data.get('theme'),items:data.getAll('item')};renderPetRoom(roomPreview)};
  $('#active-form').addEventListener('change',preview);preview();$('#modal').addEventListener('close',()=>{roomPreview=null;renderPetRoom(state.pet.room||{theme:'cream',items:['cushion']})},{once:true});$('#active-form button[type="submit"]').textContent='保存小屋布置 ♡';
 };
 function monthRecords(month){const inMonth=(at)=>Number.isFinite(at)&&new Date(at+8*3600e3).toISOString().startsWith(month);return {stories:state.stories.filter(s=>s.date.startsWith(month)),photos:state.photos.filter(p=>inMonth(p.created_at)),wishes:state.wishes.filter(w=>w.done&&inMonth(w.completedAt)),care:state.pet.careLog.filter(l=>inMonth(l.at)),daily:Object.entries(state.daily||{}).filter(([day,row])=>day.startsWith(month)&&row.revealed),dates:(state.calendar||[]).filter(e=>e.date.startsWith(month)),coupons:(state.coupons||[]).filter(c=>c.status==='redeemed'&&inMonth(c.redeemedAt))}}
 
 function adjacentMonth(month, delta) {
- const [year, number] = month.split('-').map(Number);
- return new Date(Date.UTC(year, number - 1 + delta, 1)).toISOString().slice(0,7);
+ const day = new Date(month + '-01T00:00:00Z');
+ day.setUTCMonth(day.getUTCMonth() + delta);
+ return day.toISOString().slice(0,7);
 }
 
 function renderBookContents() {

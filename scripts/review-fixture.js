@@ -36,7 +36,7 @@ demoOperation('corner.save',{nickname:'小月亮',food:'热汤面、草莓、清
 demoOperation('corner.save',{nickname:'小太阳',food:'番茄炒蛋、冰西瓜',avoid:'不喜欢香菜',surprise:'一起看一场不提前知道名字的电影'},2);
 demoOperation('room.decorate',{theme:'cream',items:['cushion','plant','rug','lamp','photo']});
 demoOperation('wish.add', { id: crypto.randomUUID(), text: '去海边看一次日出' }, 2);
-demoOperation('anniversary.add', { id: crypto.randomUUID(), date: reviewState.start, title: '第一次牵手' });
+demoOperation('anniversary.add', { id: crypto.randomUUID(), date: demoDay, title: '第一次牵手' });
 demoOperation('letter.add', { id: crypto.randomUUID(), author: '小林', text: '下次散步记得和我说说，你最近最期待的事。' }, 2);
 
 // The production photo store is separate from the room revision. Keep blobs
